@@ -1,0 +1,12 @@
+.gradle/
+build/
+app/build/
+local.properties
+local-repo/
+runtime-dist/*.tar.gz
+*.iml
+.idea/
+
+runtime-dist/extracted/
+native-packs/dist-*/
+*.apk
