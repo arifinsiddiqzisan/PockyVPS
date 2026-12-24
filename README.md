@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/arifinsiddiqzisan/PockyVPS/releases/latest">
+  <a href="https://github.com/arifinsiddiqzisan/PockyVPS/releases/latest&cacheSeconds=60">
     <img src="https://img.shields.io/github/v/release/<username>/<repo>?style=for-the-badge" alt="Latest release">
   </a>
   <a href="https://github.com/<username>/<repo>/releases">
