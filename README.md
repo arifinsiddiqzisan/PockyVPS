@@ -11,15 +11,15 @@
 
 <p align="center">
   <a href="https://github.com/arifinsiddiqzisan/PockyVPS/releases/latest">
-    <img src="https://img.shields.io/github/v/release/<username>/<repo>?style=for-the-badge" alt="Latest release">
+    <img src="https://img.shields.io/github/v/release/arifinsiddiqzisan/PockyVPS?style=for-the-badge" alt="Latest release">
   </a>
-  <a href="https://github.com/<username>/<repo>/releases">
-    <img src="https://img.shields.io/github/downloads/<username>/<repo>/total?style=for-the-badge" alt="Downloads">
+  <a href="https://github.com/arifinsiddiqzisan/PockyVPS/releases">
+    <img src="https://img.shields.io/github/downloads/arifinsiddiqzisan/PockyVPS/total?style=for-the-badge" alt="Downloads">
   </a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Python-3.14-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.14">
   <a href="LICENSE">
-    <img src="https://img.shields.io/github/license/<username>/<repo>?style=for-the-badge" alt="License">
+    <img src="https://img.shields.io/github/license/arifinsiddiqzisan/PockyVPS?style=for-the-badge" alt="License">
   </a>
 </p>
 
