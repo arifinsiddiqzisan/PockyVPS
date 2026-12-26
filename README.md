@@ -1,3 +1,46 @@
+<p align="center">
+  <img src="assets/icon-master.png" width="120" alt="PockyVPS icon">
+</p>
+
+<h1 align="center">PockyVPS</h1>
+
+<p align="center">
+  Run Python scripts in the background on your Android phone.<br>
+  A pocket VPS — no server needed.
+</p>
+
+<p align="center">
+  <a href="https://github.com/<username>/<repo>/releases/latest">
+    <img src="https://img.shields.io/github/v/release/<username>/<repo>?style=for-the-badge" alt="Latest release">
+  </a>
+  <a href="https://github.com/<username>/<repo>/releases">
+    <img src="https://img.shields.io/github/downloads/<username>/<repo>/total?style=for-the-badge" alt="Downloads">
+  </a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0+">
+  <img src="https://img.shields.io/badge/Python-3.14-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.14">
+  <a href="LICENSE">
+    <img src="https://img.shields.io/github/license/<username>/<repo>?style=for-the-badge" alt="License">
+  </a>
+</p>
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/home.png" width="220" alt="Home">
+  <img src="docs/screenshots/logs.png" width="220" alt="Logs">
+  <img src="docs/screenshots/packages.png" width="220" alt="Packages">
+  <img src="docs/screenshots/library.png" width="220" alt="Library">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/code.png" width="220" alt="Code editor">
+  <img src="docs/screenshots/stats.png" width="220" alt="Stats">
+  <img src="docs/screenshots/settings.png" width="220" alt="Settings">
+  <img src="docs/screenshots/theme.png" width="220" alt="Theme">
+</p>
+
+
+
 # PockyVPS
 
 A pocket VPS: run and manage Python scripts in the background on your
