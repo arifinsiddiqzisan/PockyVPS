@@ -84,6 +84,21 @@ class PythonRuntime(private val context: Context) : RuntimeEngine {
         return object : RunningProcess {
             override val isAlive: Boolean get() = process.isAlive
 
+            override val pid: Long
+                get() = runCatching {
+                    // java.lang.Process.pid() where available.
+                    (process.javaClass.getMethod("pid")
+                        .invoke(process) as Number).toLong()
+                }.getOrElse {
+                    // Android's UNIXProcess keeps the pid in a field.
+                    runCatching {
+                        val field = process.javaClass
+                            .getDeclaredField("pid")
+                        field.isAccessible = true
+                        (field.get(process) as Number).toLong()
+                    }.getOrDefault(-1)
+                }
+
             override fun stop() {
                 process.destroy()
                 thread(isDaemon = true) {

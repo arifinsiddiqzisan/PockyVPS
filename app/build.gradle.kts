@@ -13,8 +13,8 @@ android {
         applicationId = "app.pockyvps"
         minSdk = 26
         targetSdk = 35
-        versionCode = 103
-        versionName = "1.0.3"
+        versionCode = 125
+        versionName = "1.2.5"
 
         // The CPython interpreter ships as a native executable inside the APK.
         // arm64-v8a covers current phones; x86_64 covers emulators.
@@ -23,8 +23,24 @@ android {
         }
     }
 
+    signingConfigs {
+        // Release signing comes from the environment so the keystore
+        // and its passwords never live in the repository. GitHub
+        // Actions provides them from repository secrets.
+        create("release") {
+            val keystorePath = System.getenv("KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -41,6 +57,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         jniLibs {

@@ -35,11 +35,40 @@ class Prefs(context: Context) {
         }.getOrDefault(NotificationMode.MINIMAL)
         set(value) = prefs.edit().putString(KEY_NOTIFICATION, value.name).apply()
 
+    /** Total log storage budget across scripts, in megabytes. */
+    var logLimitMb: Int
+        get() = prefs.getInt(KEY_LOG_LIMIT, 20)
+        set(value) = prefs.edit().putInt(KEY_LOG_LIMIT, value).apply()
+
+    var lastUpdateCheckMillis: Long
+        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0)
+        set(value) = prefs.edit()
+            .putLong(KEY_LAST_UPDATE_CHECK, value).apply()
+
+    /** Version the user tapped Later on; do not nag again that day. */
+    var dismissedUpdateVersion: String
+        get() = prefs.getString(KEY_DISMISSED_UPDATE, "") ?: ""
+        set(value) = prefs.edit()
+            .putString(KEY_DISMISSED_UPDATE, value).apply()
+
+    var statsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_STATS_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_STATS_ENABLED, value).apply()
+
+    var statsIntervalSeconds: Int
+        get() = prefs.getInt(KEY_STATS_INTERVAL, 15)
+        set(value) = prefs.edit().putInt(KEY_STATS_INTERVAL, value).apply()
+
     private companion object {
         const val KEY_ONBOARDING = "onboarding_done"
         const val KEY_THEME = "theme_mode"
         const val KEY_DYNAMIC = "dynamic_color"
         const val KEY_ACCENT = "accent"
         const val KEY_NOTIFICATION = "notification_mode"
+        const val KEY_LOG_LIMIT = "log_limit_mb"
+        const val KEY_LAST_UPDATE_CHECK = "last_update_check"
+        const val KEY_DISMISSED_UPDATE = "dismissed_update"
+        const val KEY_STATS_ENABLED = "stats_enabled"
+        const val KEY_STATS_INTERVAL = "stats_interval"
     }
 }

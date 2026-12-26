@@ -47,6 +47,9 @@ interface RuntimeEngine {
 interface RunningProcess {
     val isAlive: Boolean
 
+    /** OS process id, or -1 when unknown. Used for resource stats. */
+    val pid: Long get() = -1
+
     /** Ask the process to stop, then force-kill it if it does not. */
     fun stop()
 }

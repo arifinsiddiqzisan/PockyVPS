@@ -26,6 +26,11 @@ object ScriptManager {
 
     private const val MAX_LOG_LINES = 500
 
+    /** When each running script started, for uptime display. */
+    val startedAt = mutableStateMapOf<String, Long>()
+
+    private val logLimits = mutableMapOf<String, Long>()
+
     fun isRunning(id: String): Boolean = running[id] == true
 
     fun runningCount(): Int = running.values.count { it }
@@ -57,6 +62,7 @@ object ScriptManager {
                 onExit = { code ->
                     processes.remove(script.id)
                     running[script.id] = false
+                    startedAt.remove(script.id)
                     appendLog(
                         script.id,
                         LogLine(now(), code != 0, "Process exited with code $code"),
@@ -67,6 +73,10 @@ object ScriptManager {
             )
             processes[script.id] = process
             running[script.id] = true
+            startedAt[script.id] = now()
+            logLimits[script.id] =
+                Prefs(appContext).logLimitMb.toLong() * 1024 * 1024
+            startSampler(appContext, script.id, process, scriptDir)
             updateService(appContext)
         } catch (error: Exception) {
             running[script.id] = false
@@ -81,6 +91,7 @@ object ScriptManager {
     fun stop(context: Context, scriptId: String) {
         processes.remove(scriptId)?.stop()
         running[scriptId] = false
+        startedAt.remove(scriptId)
         appendLog(scriptId, LogLine(now(), false, "Stopped by user"))
         updateService(context.applicationContext)
     }
@@ -108,9 +119,74 @@ object ScriptManager {
         while (list.size > MAX_LOG_LINES) list.removeAt(0)
         if (scriptDir != null) {
             runCatching {
-                File(scriptDir, "logs/output.log")
-                    .appendText("${line.timestampMillis} ${if (line.isError) "ERR" else "OUT"} ${line.text}\n")
+                val logFile = File(scriptDir, "logs/output.log")
+                logFile.appendText(
+                    "${line.timestampMillis} " +
+                        "${if (line.isError) "ERR" else "OUT"} ${line.text}\n"
+                )
+                // Enforce the log storage limit: when a log grows past
+                // the budget, drop the oldest half.
+                val limit = logLimits[id] ?: (20L * 1024 * 1024)
+                if (logFile.length() > limit) {
+                    val lines = logFile.readLines()
+                    logFile.writeText(
+                        lines.takeLast(lines.size / 2)
+                            .joinToString("\n") + "\n"
+                    )
+                }
             }
+        }
+    }
+
+    /** Sample CPU and memory while the script runs, at the
+     *  interval chosen in Settings (15 seconds by default). */
+    private fun startSampler(
+        context: Context,
+        scriptId: String,
+        process: RunningProcess,
+        scriptDir: File,
+    ) {
+        val prefs = Prefs(context)
+        if (!prefs.statsEnabled) return
+        val intervalMillis =
+            prefs.statsIntervalSeconds.coerceAtLeast(5) * 1000L
+        Thread {
+            // The pid can be missing on some Android versions; find
+            // the child process by scanning /proc as a fallback.
+            var pid = process.pid
+            if (pid <= 0) {
+                Thread.sleep(500)
+                pid = findChildPid()
+            }
+            if (pid <= 0) return@Thread
+            var lastTicks = ProcessStats.cpuTicks(pid)
+            var lastTime = System.currentTimeMillis()
+            while (isRunning(scriptId) && process.isAlive) {
+                Thread.sleep(intervalMillis)
+                if (!isRunning(scriptId) || !process.isAlive) break
+                val ticks = ProcessStats.cpuTicks(pid)
+                val memory = ProcessStats.memoryMb(pid)
+                val now = System.currentTimeMillis()
+                if (ticks != null && lastTicks != null && memory != null) {
+                    val elapsedSeconds = (now - lastTime) / 1000.0
+                    // USER_HZ is 100 on Android: 100 ticks = 1 CPU-second.
+                    val cpu = if (elapsedSeconds > 0) {
+                        (ticks - lastTicks!!) / elapsedSeconds
+                    } else {
+                        0.0
+                    }
+                    StatsStore.append(
+                        scriptDir,
+                        StatSample(now, cpu.coerceAtLeast(0.0), memory),
+                    )
+                }
+                lastTicks = ticks
+                lastTime = now
+            }
+        }.apply {
+            isDaemon = true
+            name = "pocky-stats-$scriptId"
+            start()
         }
     }
 

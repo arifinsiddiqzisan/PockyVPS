@@ -40,14 +40,19 @@ class ScriptStore(context: Context) {
         code: String,
         environment: Map<String, String>,
         extraFiles: Map<String, ByteArray> = emptyMap(),
+        entryFile: String = "main.py",
     ): ScriptItem {
         val id = UUID.randomUUID().toString().take(8)
-        val item = ScriptItem(id = id, name = name, environment = environment)
+        val item = ScriptItem(
+            id = id, name = name, environment = environment,
+            entryFile = entryFile,
+        )
         workspace.createScriptDirs(id)
         writeMeta(item)
         codeFile(item).writeText(code)
         val srcDir = File(workspace.scriptDir(id), "src")
         extraFiles.forEach { (relativePath, bytes) ->
+            if (relativePath == entryFile) return@forEach
             val target = File(srcDir, relativePath)
             if (target.canonicalPath.startsWith(srcDir.canonicalPath)) {
                 target.parentFile?.mkdirs()

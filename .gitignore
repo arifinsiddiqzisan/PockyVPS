@@ -10,3 +10,9 @@ runtime-dist/*.tar.gz
 runtime-dist/extracted/
 native-packs/dist-*/
 *.apk
+*.keystore
+*.jks
+keystore-base64.txt
+__pycache__/
+*.pyc
+.kotlin/

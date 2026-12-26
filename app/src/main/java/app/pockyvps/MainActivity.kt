@@ -22,15 +22,20 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,8 +61,52 @@ import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.AnimatedVisibility
+import app.pockyvps.runtime.UpdateInfo
+import app.pockyvps.runtime.UpdateChecker
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.Path
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Dashboard
+import app.pockyvps.runtime.StatsStore
+import app.pockyvps.data.Backup
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Slider
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -89,12 +138,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -109,6 +160,8 @@ import app.pockyvps.runtime.ProjectImporter
 import app.pockyvps.runtime.PythonRuntime
 import app.pockyvps.runtime.ScriptManager
 import app.pockyvps.service.NotificationMode
+import app.pockyvps.ui.accentScheme
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -122,6 +175,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Screen { ONBOARDING, HOME, SETTINGS, ADD_SCRIPT, SCRIPT_DETAIL, LIBRARY }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PockyRoot() {
     val context = LocalContext.current
@@ -133,14 +187,84 @@ private fun PockyRoot() {
         mutableStateOf(if (prefs.onboardingDone) Screen.HOME else Screen.ONBOARDING)
     }
     var detailId by remember { mutableStateOf<String?>(null) }
+    var showLanguageSheet by remember { mutableStateOf(false) }
+    val python = remember { PythonRuntime(context) }
+    var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+
+    // Daily update check on app open: at most once every 24 hours,
+    // in the background, never blocking the UI.
+    LaunchedEffect(Unit) {
+        val dayMillis = 24L * 60 * 60 * 1000
+        if (System.currentTimeMillis() - prefs.lastUpdateCheckMillis
+            >= dayMillis
+        ) {
+            prefs.lastUpdateCheckMillis = System.currentTimeMillis()
+            UpdateChecker.check(BuildConfig.VERSION_NAME) { info ->
+                if (info != null &&
+                    info.latestVersion != prefs.dismissedUpdateVersion
+                ) {
+                    availableUpdate = info
+                }
+            }
+        }
+    }
 
     PockyTheme(themeMode, dynamicColor, accent) {
+      // The bottom navigation and the New script button live outside
+      // the animated content, so they stay fixed while only the page
+      // slides underneath them.
+      val mainScreen = screen == Screen.HOME ||
+          screen == Screen.LIBRARY || screen == Screen.SETTINGS
+      Box(Modifier.fillMaxSize()) {
+      Scaffold(
+        bottomBar = {
+            if (mainScreen) {
+                PockyBottomNav(
+                    selected = when (screen) {
+                        Screen.LIBRARY -> "library"
+                        Screen.SETTINGS -> "settings"
+                        else -> "home"
+                    },
+                    onHome = { screen = Screen.HOME },
+                    onLibrary = { screen = Screen.LIBRARY },
+                    onSettings = { screen = Screen.SETTINGS },
+                )
+            }
+        },
+        floatingActionButton = {
+            if (screen == Screen.HOME) {
+                androidx.compose.material3.ExtendedFloatingActionButton(
+                    onClick = { showLanguageSheet = true },
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("New script")
+                }
+            }
+        },
+      ) { rootPadding ->
         AnimatedContent(
+            modifier = Modifier.padding(rootPadding),
             targetState = screen,
             transitionSpec = {
-                (slideInHorizontally(tween(300)) { it / 4 } + fadeIn(tween(300)))
+                // Slide in the direction of travel: bottom-nav order is
+                // Home (0), Library (1), Settings (2), so moving right
+                // slides right-to-left and moving left slides back.
+                fun order(screen: Screen) = when (screen) {
+                    Screen.HOME -> 0
+                    Screen.LIBRARY -> 1
+                    Screen.SETTINGS -> 2
+                    Screen.ADD_SCRIPT, Screen.SCRIPT_DETAIL -> 3
+                    Screen.ONBOARDING -> -1
+                }
+                val forward = order(targetState) >= order(initialState)
+                val enterFrom = if (forward) 1 else -1
+                (slideInHorizontally(tween(350)) { enterFrom * it } +
+                    fadeIn(tween(350)))
                     .togetherWith(
-                        slideOutHorizontally(tween(300)) { -it / 4 } + fadeOut(tween(300))
+                        slideOutHorizontally(tween(350)) { -enterFrom * it } +
+                            fadeOut(tween(350))
                     )
             },
             label = "screen",
@@ -166,6 +290,8 @@ private fun PockyRoot() {
                 accent = accent,
                 onAccent = { accent = it; prefs.accent = it },
                 onReplayWelcome = { screen = Screen.ONBOARDING },
+                onHome = { screen = Screen.HOME },
+                onLibrary = { screen = Screen.LIBRARY },
                 onBack = { screen = Screen.HOME },
             )
             Screen.ADD_SCRIPT -> AddScriptScreen(
@@ -180,7 +306,11 @@ private fun PockyRoot() {
                     screen = Screen.SCRIPT_DETAIL
                 },
             )
-            Screen.LIBRARY -> LibraryScreen(onBack = { screen = Screen.HOME })
+            Screen.LIBRARY -> LibraryScreen(
+                onHome = { screen = Screen.HOME },
+                onSettings = { screen = Screen.SETTINGS },
+                onBack = { screen = Screen.HOME },
+            )
             Screen.SCRIPT_DETAIL -> {
                 val id = detailId
                 if (id == null) {
@@ -195,6 +325,133 @@ private fun PockyRoot() {
             }
         }
         }
+      }
+
+      AnimatedVisibility(
+        visible = availableUpdate != null,
+        enter = slideInVertically(tween(400)) { it } + fadeIn(tween(400)),
+        exit = slideOutVertically(tween(300)) { it } + fadeOut(tween(300)),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 16.dp, vertical = 96.dp),
+      ) {
+        val info = availableUpdate
+        if (info != null) {
+            Card(
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor =
+                        MaterialTheme.colorScheme.primaryContainer,
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+            ) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Update available",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme
+                            .onPrimaryContainer,
+                    )
+                    Text(
+                        "PockyVPS ${info.latestVersion} is ready. " +
+                            "You are on ${BuildConfig.VERSION_NAME}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme
+                            .onPrimaryContainer,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                prefs.dismissedUpdateVersion =
+                                    info.latestVersion
+                                availableUpdate = null
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Later") }
+                        Button(
+                            onClick = {
+                                val url = info.apkUrl ?: info.releaseUrl
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse(url),
+                                        )
+                                    )
+                                }
+                                availableUpdate = null
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Update") }
+                    }
+                }
+            }
+        }
+      }
+      }
+
+      if (showLanguageSheet) {
+        ModalBottomSheet(onDismissRequest = { showLanguageSheet = false }) {
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                Text(
+                    "New script",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(16.dp))
+                Card(
+                    onClick = {
+                        showLanguageSheet = false
+                        screen = Screen.ADD_SCRIPT
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_python),
+                            contentDescription = "Python logo",
+                            modifier = Modifier.size(48.dp),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                "Python",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                if (python.isInstalled()) {
+                                    "Python " + python.version()
+                                } else {
+                                    "Runtime not bundled in this build yet"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Rust, C and Go are planned for later versions.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(32.dp))
+            }
+        }
+      }
     }
 }
 
@@ -212,18 +469,13 @@ fun PockyTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
-    val accentColor = when (accent) {
-        "green" -> Color(0xFF2E7D32)
-        "purple" -> Color(0xFF6A1B9A)
-        "orange" -> Color(0xFFEF6C00)
-        "teal" -> Color(0xFF00838F)
-        else -> Color(0xFF1565C0)
-    }
+    // Full tonal-spot schemes generated from each accent seed color
+    // (see ui/AccentSchemes.kt), so backgrounds, containers and
+    // surfaces harmonize with the accent like dynamic color does.
     var scheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme(primary = accentColor)
-        else -> lightColorScheme(primary = accentColor)
+        else -> accentScheme(accent, dark)
     }
     if (themeMode == ThemeMode.AMOLED) {
         scheme = scheme.copy(
@@ -257,7 +509,17 @@ fun PockyTheme(
         error = animateColorAsState(scheme.error, tween(600), label = "error").value,
         onError = animateColorAsState(scheme.onError, tween(600), label = "onError").value,
     )
-    MaterialTheme(colorScheme = animated, content = content)
+    MaterialTheme(
+        colorScheme = animated,
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape(8.dp),
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(20.dp),
+            large = RoundedCornerShape(28.dp),
+            extraLarge = RoundedCornerShape(36.dp),
+        ),
+        content = content,
+    )
 }
 
 // ---------------------------------------------------------------- onboarding
@@ -521,6 +783,36 @@ private fun openAppSettings(context: Context) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun PockyBottomNav(
+    selected: String,
+    onHome: () -> Unit,
+    onLibrary: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    NavigationBar {
+        NavigationBarItem(
+            selected = selected == "home",
+            onClick = onHome,
+            icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+            label = { Text("Home") },
+        )
+        NavigationBarItem(
+            selected = selected == "library",
+            onClick = onLibrary,
+            icon = { Icon(Icons.Filled.LibraryBooks, contentDescription = null) },
+            label = { Text("Library") },
+        )
+        NavigationBarItem(
+            selected = selected == "settings",
+            onClick = onSettings,
+            icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+            label = { Text("Settings") },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun HomeScreen(
     onSettings: () -> Unit,
     onAddScript: () -> Unit,
@@ -531,29 +823,9 @@ private fun HomeScreen(
     val python = remember { PythonRuntime(context) }
     val store = remember { ScriptStore(context) }
     var scripts by remember { mutableStateOf(store.list()) }
-    var showLanguageSheet by remember { mutableStateOf(false) }
     val runningCount = ScriptManager.runningCount()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("PockyVPS", fontWeight = FontWeight.SemiBold) },
-                actions = {
-                    IconButton(onClick = onLibrary) {
-                        Icon(Icons.Filled.LibraryBooks, contentDescription = "Package library")
-                    }
-                    IconButton(onClick = onSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { showLanguageSheet = true }) {
-                Icon(Icons.Filled.Add, contentDescription = "Add script")
-            }
-        },
-    ) { padding ->
+    Scaffold { padding ->
         LazyColumn(
             Modifier
                 .fillMaxSize()
@@ -561,8 +833,44 @@ private fun HomeScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { Spacer(Modifier.height(4.dp)) }
-            item { SummaryCard(runningCount) }
+            item { Spacer(Modifier.height(16.dp)) }
+            item {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "PockyVPS",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                MaterialTheme.colorScheme.secondaryContainer
+                            )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.VerifiedUser,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (python.isInstalled()) "Runtime ready"
+                            else "Runtime unavailable",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            }
+            item { SummaryCard(runningCount, scripts.size) }
             item {
                 RuntimeStatusCard(python.isInstalled(), python.version())
             }
@@ -591,74 +899,39 @@ private fun HomeScreen(
         }
     }
 
-    if (showLanguageSheet) {
-        ModalBottomSheet(onDismissRequest = { showLanguageSheet = false }) {
-            Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
-                Text(
-                    "New script",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(16.dp))
-                Card(
-                    onClick = {
-                        showLanguageSheet = false
-                        onAddScript()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_python),
-                            contentDescription = "Python logo",
-                            modifier = Modifier.size(48.dp),
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Column {
-                            Text("Python", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                if (python.isInstalled()) {
-                                    "Python ${python.version()}"
-                                } else {
-                                    "Runtime not bundled in this build yet"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Rust, C and Go are planned for later versions.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(32.dp))
-            }
-        }
-    }
 }
 
 @Composable
-private fun SummaryCard(runningCount: Int) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
+private fun SummaryCard(runningCount: Int, totalCount: Int) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+        ),
+    ) {
+        Column(
+            Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Text(
                 if (runningCount == 1) "1 script running"
                 else "$runningCount scripts running",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
             Text(
-                "Your pocket VPS is ready.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                when {
+                    totalCount == 0 ->
+                        "Add your first script and it runs here, in the background."
+                    runningCount == 0 ->
+                        "$totalCount script(s) ready. Toggle one on to start it."
+                    else ->
+                        "Your pocket VPS is working in the background."
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
     }
@@ -666,7 +939,7 @@ private fun SummaryCard(runningCount: Int) {
 
 @Composable
 private fun RuntimeStatusCard(installed: Boolean, version: String?) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -688,7 +961,12 @@ private fun RuntimeStatusCard(installed: Boolean, version: String?) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = installed, onCheckedChange = null, enabled = false)
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = if (installed) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outline,
+            )
         }
     }
 }
@@ -701,18 +979,33 @@ private fun ScriptCard(
     onToggle: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(
-                painter = painterResource(R.drawable.ic_python),
-                contentDescription = null,
-                modifier = Modifier.size(36.dp),
-            )
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_python),
+                    contentDescription = null,
+                    modifier = Modifier.size(34.dp),
+                )
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -755,6 +1048,8 @@ private fun SettingsScreen(
     accent: String,
     onAccent: (String) -> Unit,
     onReplayWelcome: () -> Unit,
+    onHome: () -> Unit,
+    onLibrary: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -763,18 +1058,7 @@ private fun SettingsScreen(
     val python = remember { PythonRuntime(context) }
     BackHandler { onBack() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    Scaffold { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -783,61 +1067,131 @@ private fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Settings",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+            )
             SettingsSection("Appearance") {
-                ThemeMode.entries.forEach { mode ->
-                    RadioRow(
-                        label = when (mode) {
-                            ThemeMode.SYSTEM -> "System default"
-                            ThemeMode.LIGHT -> "Light"
-                            ThemeMode.DARK -> "Dark"
-                            ThemeMode.AMOLED -> "AMOLED black"
-                        },
-                        selected = themeMode == mode,
-                        onClick = { onThemeMode(mode) },
-                    )
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onDynamicColor(!dynamicColor) }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Dynamic color", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Use colors from your wallpaper (Material You).",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = dynamicColor, onCheckedChange = onDynamicColor)
-                }
-                if (!dynamicColor) {
-                    Text("Accent color", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        listOf(
-                            "blue" to Color(0xFF1565C0),
-                            "green" to Color(0xFF2E7D32),
-                            "purple" to Color(0xFF6A1B9A),
-                            "orange" to Color(0xFFEF6C00),
-                            "teal" to Color(0xFF00838F),
-                        ).forEach { (name, color) ->
+                Text("Theme", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(
+                        ThemeMode.SYSTEM to "System",
+                        ThemeMode.LIGHT to "Light",
+                        ThemeMode.DARK to "Dark",
+                        ThemeMode.AMOLED to "AMOLED",
+                    ).forEach { (mode, label) ->
+                        Column(
+                            Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             Box(
                                 Modifier
-                                    .size(if (accent == name) 40.dp else 34.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
+                                    .fillMaxWidth()
+                                    .height(76.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(
+                                        when (mode) {
+                                            ThemeMode.LIGHT -> Color(0xFFF4F6F4)
+                                            ThemeMode.DARK -> Color(0xFF202624)
+                                            ThemeMode.AMOLED -> Color.Black
+                                            ThemeMode.SYSTEM -> Color(0xFFDDE5E0)
+                                        }
+                                    )
+                                    .border(
+                                        BorderStroke(
+                                            if (themeMode == mode) 3.dp else 1.dp,
+                                            if (themeMode == mode) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            },
+                                        ),
+                                        RoundedCornerShape(18.dp),
+                                    )
+                                    .clickable { onThemeMode(mode) }
+                                    .padding(10.dp),
                             ) {
-                                TextButton(onClick = { onAccent(name) }) { Text("") }
+                                Column(
+                                    Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                MaterialTheme.colorScheme.primary
+                                            )
+                                    )
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(12.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                MaterialTheme.colorScheme.primary
+                                            )
+                                    )
+                                }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (themeMode == mode) {
+                                    FontWeight.Bold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                            )
                         }
                     }
                 }
+                Text("Accent color", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(
+                        Triple("blue", "Ocean", Color(0xFF2196F3)),
+                        Triple("green", "Meadow", Color(0xFF8BC34A)),
+                        Triple("purple", "Violet", Color(0xFF512DA8)),
+                        Triple("orange", "Ember", Color(0xFFEF6C00)),
+                    ).forEach { (name, label, color) ->
+                        AccentBlob(
+                            label = label,
+                            color = color,
+                            selected = !dynamicColor && accent == name,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            onDynamicColor(false)
+                            onAccent(name)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AccentBlob(
+                        label = "Glacier",
+                        color = Color(0xFFBCEBF0),
+                        selected = !dynamicColor && accent == "teal",
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        onDynamicColor(false)
+                        onAccent("teal")
+                    }
+                    AccentBlob(
+                        label = "From wallpaper",
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        selected = dynamicColor,
+                        modifier = Modifier.weight(1f),
+                        icon = true,
+                    ) {
+                        onDynamicColor(true)
+                    }
+                    Spacer(Modifier.weight(2f))
+                }
             }
 
-            SettingsSection("Running-scripts notification") {
+            SettingsSection("Notifications") {
                 NotificationMode.entries.forEach { mode ->
                     RadioRow(
                         label = when (mode) {
@@ -876,13 +1230,197 @@ private fun SettingsScreen(
                 }
             }
 
+            // Reserved sections for phase 2 settings (log retention,
+            // storage, backup, restart policy) and phase 3 experimental
+            // settings (auto-start on boot). They get real controls in
+            // those phases; nothing here is a placeholder toggle.
+            SettingsSection("Scripts and runtime") {
+                var statsEnabled by remember {
+                    mutableStateOf(prefs.statsEnabled)
+                }
+                var statsInterval by remember {
+                    mutableStateOf(prefs.statsIntervalSeconds)
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Collect script stats",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            "Sample CPU and memory while scripts run, " +
+                                "for the Stats tab.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = statsEnabled,
+                        onCheckedChange = {
+                            statsEnabled = it
+                            prefs.statsEnabled = it
+                        },
+                    )
+                }
+                if (statsEnabled) {
+                    Text(
+                        "Sample interval",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(5, 15, 30).forEach { seconds ->
+                            if (statsInterval == seconds) {
+                                Button(onClick = {}) {
+                                    Text("${seconds}s")
+                                }
+                            } else {
+                                OutlinedButton(onClick = {
+                                    statsInterval = seconds
+                                    prefs.statsIntervalSeconds = seconds
+                                }) { Text("${seconds}s") }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    if (python.isInstalled()) {
+                        "Bundled runtime: CPython ${python.version()}, " +
+                            "one process per script."
+                    } else {
+                        "Python runtime not bundled in this build."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SettingsSection("Storage and backup") {
+                var logLimit by remember {
+                    mutableStateOf(prefs.logLimitMb.toFloat())
+                }
+                var savedLimit by remember {
+                    mutableStateOf(prefs.logLimitMb)
+                }
+                Text(
+                    "Log storage limit",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    "When a script log grows past this size, the " +
+                        "oldest lines are removed automatically.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Slider(
+                        value = logLimit,
+                        onValueChange = { logLimit = it },
+                        valueRange = 1f..100f,
+                        steps = 98,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${logLimit.toInt()} MB",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            logLimit = 20f
+                            prefs.logLimitMb = 20
+                            savedLimit = 20
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Reset") }
+                    Button(
+                        onClick = {
+                            prefs.logLimitMb = logLimit.toInt()
+                            savedLimit = logLimit.toInt()
+                        },
+                        enabled = logLimit.toInt() != savedLimit,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Save") }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Backup",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    "Export every script (code, data and environment " +
+                        "values) into one zip, or restore from a backup. " +
+                        "Installed packages are not included; they " +
+                        "reinstall from the Library. Keep the backup " +
+                        "private, it contains your tokens.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                var backupNote by remember { mutableStateOf<String?>(null) }
+                val exportLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("application/zip")
+                ) { uri ->
+                    if (uri != null) {
+                        backupNote = runCatching {
+                            context.contentResolver.openOutputStream(uri)
+                                ?.use { Backup.export(context, it) }
+                                ?: error("Could not open file")
+                            "Backup exported."
+                        }.getOrElse { "Export failed: ${it.message}" }
+                    }
+                }
+                val importLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        backupNote = runCatching {
+                            val count = context.contentResolver
+                                .openInputStream(uri)
+                                ?.use { Backup.import(context, it) }
+                                ?: error("Could not open file")
+                            "Restored $count script(s). " +
+                                "They are on the Home tab."
+                        }.getOrElse { "Import failed: ${it.message}" }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            exportLauncher.launch("pockyvps-backup.zip")
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Export backup") }
+                    OutlinedButton(
+                        onClick = {
+                            importLauncher.launch(arrayOf("application/zip"))
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Import backup") }
+                }
+                if (backupNote != null) {
+                    Text(
+                        backupNote!!,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             SettingsSection("Permissions") {
                 PermissionCards()
             }
 
             SettingsSection("About") {
                 Text(
-                    "PockyVPS 1.0.3",
+                    "PockyVPS 1.2.5",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
@@ -896,6 +1434,59 @@ private fun SettingsScreen(
                 )
                 OutlinedButton(onClick = onReplayWelcome) {
                     Text("Replay welcome pages")
+                }
+                var updateNote by remember { mutableStateOf<String?>(null) }
+                var updateInfo by remember {
+                    mutableStateOf<UpdateInfo?>(null)
+                }
+                var checkingUpdate by remember { mutableStateOf(false) }
+                OutlinedButton(
+                    enabled = !checkingUpdate,
+                    onClick = {
+                        checkingUpdate = true
+                        updateNote = null
+                        UpdateChecker.check(BuildConfig.VERSION_NAME) { info ->
+                            checkingUpdate = false
+                            updateInfo = info
+                            updateNote = if (info == null) {
+                                "You are on the latest version, or " +
+                                    "GitHub could not be reached."
+                            } else {
+                                "Version ${info.latestVersion} is " +
+                                    "available on GitHub."
+                            }
+                        }
+                    },
+                ) {
+                    if (checkingUpdate) {
+                        PockyLoader(Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Checking")
+                    } else {
+                        Text("Check for updates")
+                    }
+                }
+                if (updateNote != null) {
+                    Text(
+                        updateNote!!,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (updateInfo != null) {
+                    Button(onClick = {
+                        val url = updateInfo!!.apkUrl
+                            ?: updateInfo!!.releaseUrl
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            )
+                        }
+                    }) {
+                        Text(
+                            "Download " + updateInfo!!.latestVersion
+                        )
+                    }
                 }
                 val crashLog = remember {
                     java.io.File(context.filesDir, "crash.log")
@@ -922,10 +1513,16 @@ private fun SettingsScreen(
 
 @Composable
 private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
         Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 title,
@@ -934,6 +1531,58 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
             )
             content()
         }
+    }
+}
+
+@Composable
+private fun AccentBlob(
+    label: String,
+    color: Color,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    icon: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(color)
+                .border(
+                    BorderStroke(
+                        if (selected) 3.dp else 1.dp,
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    RoundedCornerShape(20.dp),
+                )
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = Color.White,
+                )
+            } else if (icon) {
+                Icon(
+                    Icons.Filled.Palette,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        )
     }
 }
 
@@ -1013,6 +1662,136 @@ private fun detectEnvNames(code: String): List<String> {
         .distinct()
 }
 
+
+/** Code editor card with file header, line-number gutter and
+ *  sideways scrolling for long lines. Shared by the new-script page
+ *  and the script Code tab so both look and behave the same. */
+@Composable
+private fun CodeEditorCard(
+    fileName: String,
+    code: String,
+    onCodeChange: (String) -> Unit,
+) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Description,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    fileName,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            val codeStyle = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 24.sp,
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 240.dp)
+                    .padding(bottom = 16.dp),
+            ) {
+                Column(
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(start = 12.dp, end = 10.dp, top = 16.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    val lineCount = code.count { it == '\n' } + 1
+                    (1..lineCount).forEach { line ->
+                        Text(
+                            line.toString(),
+                            style = codeStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                BasicTextField(
+                    value = code,
+                    onValueChange = onCodeChange,
+                    textStyle = codeStyle.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 14.dp, end = 16.dp, top = 16.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Delete button that must be held: the fill sweeps across while
+ *  pressed and only a full hold confirms, so a stray tap can never
+ *  delete a script. */
+@Composable
+private fun HoldToDeleteButton(onConfirmed: () -> Unit) {
+    var holding by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(holding) {
+        if (holding) {
+            progress.animateTo(1f, tween(1500))
+            if (progress.value >= 1f) onConfirmed()
+        } else {
+            progress.animateTo(0f, tween(200))
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        holding = true
+                        tryAwaitRelease()
+                        holding = false
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(progress.value)
+                .align(Alignment.CenterStart)
+                .background(MaterialTheme.colorScheme.error),
+        )
+        Text(
+            if (holding) "Keep holding..." else "Hold to delete",
+            color = if (progress.value > 0.5f) {
+                MaterialTheme.colorScheme.onError
+            } else {
+                MaterialTheme.colorScheme.onErrorContainer
+            },
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddScriptScreen(
@@ -1029,11 +1808,13 @@ private fun AddScriptScreen(
     var importRequirements by remember { mutableStateOf<List<String>>(emptyList()) }
     var githubRepo by remember { mutableStateOf("") }
     var importNote by remember { mutableStateOf<String?>(null) }
+    var entryName by remember { mutableStateOf("main.py") }
     BackHandler { onBack() }
 
     fun applyImport(project: app.pockyvps.runtime.ImportedProject) {
         if (name.isBlank()) name = project.suggestedName
         code = project.entryCode
+        entryName = project.entryName
         extraFiles = project.files
         importRequirements = project.requirements
         project.envNames.forEach { key ->
@@ -1150,7 +1931,7 @@ private fun AddScriptScreen(
             }
         }
         val store = ScriptStore(context)
-        val item = store.create(name.trim(), finalCode, env, extraFiles)
+        val item = store.create(name.trim(), finalCode, env, extraFiles, entryName)
         if (importRequirements.isNotEmpty()) {
             importNote = "Installing requirements..."
             PackageManager.installRequirements(
@@ -1165,72 +1946,121 @@ private fun AddScriptScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("New Python script", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    Scaffold { padding ->
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(R.drawable.ic_python),
-                    contentDescription = "Python logo",
-                    modifier = Modifier.size(40.dp),
-                )
-                Spacer(Modifier.width(12.dp))
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
                 Text(
-                    "Python ${PythonRuntime(context).version() ?: ""}",
-                    style = MaterialTheme.typography.titleMedium,
+                    "New Python script",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
                 )
             }
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text("Script name") },
+                placeholder = { Text("Enter script name") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TEMPLATES.forEach { (label, template) ->
-                    OutlinedButton(onClick = { code = template }) { Text(label) }
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                MaterialTheme.colorScheme.secondaryContainer
+                            )
+                            .clickable { code = template }
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            if (label.contains("Env")) {
+                                Icons.Filled.Description
+                            } else {
+                                Icons.Filled.Code
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme
+                                .onSecondaryContainer,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme
+                                .onSecondaryContainer,
+                        )
+                    }
                 }
             }
             Text(
                 "Import",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    fileLauncher.launch(arrayOf("*/*"))
-                }) { Text("Python file or zip") }
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .clickable { fileLauncher.launch(arrayOf("*/*")) }
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Filled.Folder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Python file or zip",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
                     value = githubRepo,
                     onValueChange = { githubRepo = it },
-                    label = { Text("GitHub repo URL") },
+                    placeholder = { Text("GitHub repo URL") },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Link, contentDescription = null)
+                    },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedButton(
+                Button(
                     enabled = githubRepo.isNotBlank(),
                     onClick = {
                         importNote = "Downloading repository..."
@@ -1242,6 +2072,8 @@ private fun AddScriptScreen(
                             }
                         }
                     },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.height(56.dp),
                 ) { Text("Import") }
             }
             if (importNote != null) {
@@ -1251,21 +2083,12 @@ private fun AddScriptScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it },
-                label = { Text("main.py") },
-                textStyle = MaterialTheme.typography.bodyMedium
-                    .copy(fontFamily = FontFamily.Monospace),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 220.dp),
-            )
+            CodeEditorCard(entryName, code) { code = it }
 
             Text(
                 "Environment variables",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
             )
             Text(
                 "Tokens and config values, entered here in the app and " +
@@ -1283,6 +2106,7 @@ private fun AddScriptScreen(
                         onValueChange = { envKeys[index] = it },
                         label = { Text("KEY") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
@@ -1290,6 +2114,7 @@ private fun AddScriptScreen(
                         onValueChange = { envValues[index] = it },
                         label = { Text("Value") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = {
@@ -1300,42 +2125,74 @@ private fun AddScriptScreen(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    envKeys.add("")
-                    envValues.add("")
-                }) { Text("Add variable") }
-                OutlinedButton(onClick = {
-                    detectEnvNames(code).forEach { key ->
-                        if (key !in envKeys) {
-                            envKeys.add(key)
-                            envValues.add("")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        envKeys.add("")
+                        envValues.add("")
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                ) {
+                    Icon(Icons.Filled.AddCircle, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add variable")
+                }
+                OutlinedButton(
+                    onClick = {
+                        detectEnvNames(code).forEach { key ->
+                            if (key !in envKeys) {
+                                envKeys.add(key)
+                                envValues.add("")
+                            }
                         }
-                    }
-                }) { Text("Detect from code") }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Detect from code")
+                }
             }
 
             if (error != null) {
                 Text(error!!, color = MaterialTheme.colorScheme.error)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = { create(run = false) }) {
+                OutlinedButton(
+                    onClick = { create(run = false) },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.height(60.dp),
+                ) {
+                    Icon(Icons.Filled.Description, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
                     Text("Create")
                 }
-                Button(onClick = { create(run = true) }) {
+                Button(
+                    onClick = { create(run = true) },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(60.dp),
+                ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text("Create and run")
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(28.dp))
         }
     }
 }
 
 // ------------------------------------------------------------ script detail
 
-private enum class DetailTab { OVERVIEW, LOGS, PACKAGES, CODE }
+private enum class DetailTab { OVERVIEW, LOGS, PACKAGES, CODE, STATS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1349,11 +2206,48 @@ private fun ScriptDetailScreen(
     var script by remember { mutableStateOf(store.get(scriptId)) }
     var code by remember { mutableStateOf(script?.let { store.readCode(it) } ?: "") }
     var savedNote by remember { mutableStateOf<String?>(null) }
+    var savedCode by remember {
+        mutableStateOf(script?.let { store.readCode(it) } ?: "")
+    }
     var tab by remember { mutableStateOf(DetailTab.OVERVIEW) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     val current = script
     BackHandler { onBack() }
 
+    if (showDeleteConfirm && current != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete " + current.name + "?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(
+                        "This removes the script, its code, packages, " +
+                            "environment values and logs from this phone. " +
+                            "This cannot be undone."
+                    )
+                    HoldToDeleteButton {
+                        ScriptManager.stop(context, current.id)
+                        store.delete(current)
+                        showDeleteConfirm = false
+                        onDeleted()
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
     Scaffold(
+        bottomBar = {
+            if (current != null) {
+                DetailTabBar(tab) { tab = it }
+            }
+        },
         topBar = {
             TopAppBar(
                 title = {
@@ -1366,11 +2260,7 @@ private fun ScriptDetailScreen(
                 },
                 actions = {
                     if (current != null) {
-                        IconButton(onClick = {
-                            ScriptManager.stop(context, current.id)
-                            store.delete(current)
-                            onDeleted()
-                        }) {
+                        IconButton(onClick = { showDeleteConfirm = true }) {
                             Icon(Icons.Filled.Delete, contentDescription = "Delete script")
                         }
                     }
@@ -1434,34 +2324,6 @@ private fun ScriptDetailScreen(
                 }
             }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DetailTab.entries.forEach { entry ->
-                    val selected = tab == entry
-                    val label = entry.name.lowercase()
-                        .replaceFirstChar { it.uppercase() }
-                    if (selected) {
-                        Button(
-                            onClick = { tab = entry },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                horizontal = 4.dp, vertical = 10.dp
-                            ),
-                        ) { Text(label, maxLines = 1) }
-                    } else {
-                        OutlinedButton(
-                            onClick = { tab = entry },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                horizontal = 4.dp, vertical = 10.dp
-                            ),
-                        ) { Text(label, maxLines = 1) }
-                    }
-                }
-            }
-
             when (tab) {
                 DetailTab.OVERVIEW -> OverviewTab(
                     script = current,
@@ -1470,50 +2332,433 @@ private fun ScriptDetailScreen(
                 )
                 DetailTab.LOGS -> LogsTab(script = current)
                 DetailTab.PACKAGES -> PackagesTab(script = current)
+                DetailTab.STATS -> StatsTab(script = current)
                 DetailTab.CODE -> Column(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it },
-                        label = { Text("main.py") },
-                        textStyle = MaterialTheme.typography.bodyMedium
-                            .copy(fontFamily = FontFamily.Monospace),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 320.dp),
-                    )
+                    // Save sits at the top and stays disabled until
+                    // the code actually changes.
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Button(onClick = {
-                            // Pick up any new env vars the edited code reads.
-                            val merged = current.environment.toMutableMap()
-                            detectEnvNames(code).forEach { key ->
-                                if (key !in merged) merged[key] = ""
-                            }
-                            val updated = current.copy(environment = merged)
-                            store.update(updated, code)
-                            script = store.get(current.id)
-                            savedNote = if (running) {
-                                "Saved. Restart the script to apply changes."
-                            } else {
-                                "Saved."
-                            }
-                        }) { Text("Save code") }
-                        if (savedNote != null) {
+                        Button(
+                            enabled = code != savedCode,
+                            onClick = {
+                                // Pick up any new env vars the edited
+                                // code reads.
+                                val merged =
+                                    current.environment.toMutableMap()
+                                detectEnvNames(code).forEach { key ->
+                                    if (key !in merged) merged[key] = ""
+                                }
+                                val updated =
+                                    current.copy(environment = merged)
+                                store.update(updated, code)
+                                script = store.get(current.id)
+                                savedCode = code
+                                savedNote = if (running) {
+                                    "Saved. Restart the script to " +
+                                        "apply changes."
+                                } else {
+                                    "Saved."
+                                }
+                            },
+                        ) { Text("Save code") }
+                        if (code != savedCode) {
+                            Text(
+                                "Unsaved changes",
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        } else if (savedNote != null) {
                             Text(
                                 savedNote!!,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
                             )
                         }
                     }
+                    CodeEditorCard(current.entryFile, code) { code = it }
                     Spacer(Modifier.height(24.dp))
                 }
+            }
+        }
+    }
+}
+
+
+
+/** Material expressive loading shape: a scalloped blob that rotates
+ *  and breathes inside a soft circle. Used wherever the app waits. */
+@Composable
+private fun PockyLoader(modifier: Modifier = Modifier.size(48.dp)) {
+    val transition = rememberInfiniteTransition(label = "loader")
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            tween(2400, easing = LinearEasing)
+        ),
+        label = "rotation",
+    )
+    val breathe by transition.animateFloat(
+        initialValue = 0.82f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(900), RepeatMode.Reverse
+        ),
+        label = "breathe",
+    )
+    val blobColor = MaterialTheme.colorScheme.primary
+    val circleColor = MaterialTheme.colorScheme.primaryContainer
+    Canvas(modifier) {
+        drawCircle(color = circleColor, radius = size.minDimension / 2)
+        rotate(rotation) {
+            val centerX = size.width / 2
+            val centerY = size.height / 2
+            val baseRadius = size.minDimension / 2 * 0.62f * breathe
+            val path = Path()
+            val points = 72
+            for (i in 0..points) {
+                val angle = i.toFloat() / points * 2f * Math.PI.toFloat()
+                val wave = 1f + 0.16f * kotlin.math.sin(angle * 9f)
+                val x = centerX + baseRadius * wave * kotlin.math.cos(angle)
+                val y = centerY + baseRadius * wave * kotlin.math.sin(angle)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            drawPath(path, color = blobColor)
+        }
+    }
+}
+
+/** Floating pill tab bar for the script detail screen: icon circles,
+ *  the selected tab expands into a filled pill. Sits above the
+ *  bottom edge so tab labels never squeeze. */
+@Composable
+private fun DetailTabBar(tab: DetailTab, onTab: (DetailTab) -> Unit) {
+    val tabs = listOf(
+        DetailTab.OVERVIEW to Icons.Filled.Dashboard,
+        DetailTab.LOGS to Icons.Filled.Terminal,
+        DetailTab.PACKAGES to Icons.Filled.Inventory2,
+        DetailTab.CODE to Icons.Filled.Code,
+        DetailTab.STATS to Icons.Filled.BarChart,
+    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { (entry, icon) ->
+                val selected = tab == entry
+                val label = entry.name.lowercase()
+                    .replaceFirstChar { it.uppercase() }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            }
+                        )
+                        .clickable { onTab(entry) }
+                        .padding(
+                            horizontal = if (selected) 20.dp else 14.dp,
+                            vertical = 12.dp,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = label,
+                        tint = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsTab(script: ScriptItem) {
+    val context = LocalContext.current
+    val store = remember { ScriptStore(context) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(script.id) {
+        while (true) {
+            kotlinx.coroutines.delay(5_000)
+            tick++
+        }
+    }
+    val samples = remember(tick, script.id) {
+        StatsStore.load(store.scriptDir(script))
+    }
+    val running = ScriptManager.isRunning(script.id)
+    val startedAt = ScriptManager.startedAt[script.id]
+    val logCount = ScriptManager.logLines(script.id).size
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (samples.isEmpty()) {
+            Text(
+                if (running) {
+                    "Collecting stats. The first sample appears " +
+                        "within a few seconds."
+                } else {
+                    "No stats yet. Run this script and PockyVPS will " +
+                        "sample its CPU and memory every few seconds."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            val latest = samples.last()
+            val peakMemory = samples.maxOf { it.memoryMb }
+            val averageCpu = samples.map { it.cpuPercent }.average()
+            val busiest = samples.maxByOrNull { it.cpuPercent }
+            val format = SimpleDateFormat("HH:mm", Locale.getDefault())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCard(
+                    "Memory now",
+                    if (running) {
+                        "%.0f MB".format(latest.memoryMb)
+                    } else {
+                        "Stopped"
+                    },
+                    Modifier.weight(1f),
+                )
+                StatCard(
+                    "Peak memory",
+                    "%.0f MB".format(peakMemory),
+                    Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCard(
+                    "Average CPU",
+                    "%.1f%%".format(averageCpu),
+                    Modifier.weight(1f),
+                )
+                StatCard(
+                    "Busiest at",
+                    busiest?.let { format.format(Date(it.timestampMillis)) }
+                        ?: "-",
+                    Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCard(
+                    "Uptime",
+                    if (running && startedAt != null) {
+                        val minutes =
+                            (System.currentTimeMillis() - startedAt) / 60_000
+                        if (minutes < 60) "$minutes min"
+                        else "${minutes / 60} h ${minutes % 60} min"
+                    } else {
+                        "Not running"
+                    },
+                    Modifier.weight(1f),
+                )
+                StatCard(
+                    "Log lines",
+                    logCount.toString(),
+                    Modifier.weight(1f),
+                )
+            }
+            Text(
+                "Memory over time",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            StatLineChart(
+                samples = samples.takeLast(60),
+                value = { it.memoryMb },
+                unit = "MB",
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                "CPU over time",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            StatLineChart(
+                samples = samples.takeLast(60),
+                value = { it.cpuPercent },
+                unit = "%",
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+            Text(
+                "Sampled while running, at the interval in Settings. " +
+                    "${samples.size} samples kept.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, modifier: Modifier) {
+    Card(
+        modifier,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/** Smooth line chart with gradient fill and a peak marker, in the
+ *  style of modern energy and health apps. */
+@Composable
+private fun StatLineChart(
+    samples: List<app.pockyvps.runtime.StatSample>,
+    value: (app.pockyvps.runtime.StatSample) -> Double,
+    unit: String,
+    color: Color,
+) {
+    val values = samples.map(value)
+    val max = (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+    val peakIndex = values.indices.maxByOrNull { values[it] } ?: 0
+    val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Peak",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "%.0f %s".format(values.getOrElse(peakIndex) { 0.0 }, unit),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Canvas(
+                Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+            ) {
+                if (values.size < 2) return@Canvas
+                val stepX = size.width / (values.size - 1)
+                fun point(index: Int): androidx.compose.ui.geometry.Offset {
+                    val x = index * stepX
+                    val y = size.height -
+                        (values[index] / max).toFloat() *
+                        (size.height - 16f) - 8f
+                    return androidx.compose.ui.geometry.Offset(x, y)
+                }
+                val line = Path()
+                val first = point(0)
+                line.moveTo(first.x, first.y)
+                for (i in 1 until values.size) {
+                    val previous = point(i - 1)
+                    val current = point(i)
+                    val controlX = (previous.x + current.x) / 2
+                    line.cubicTo(
+                        controlX, previous.y,
+                        controlX, current.y,
+                        current.x, current.y,
+                    )
+                }
+                val fill = Path()
+                fill.addPath(line)
+                fill.lineTo(size.width, size.height)
+                fill.lineTo(0f, size.height)
+                fill.close()
+                drawPath(
+                    fill,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            color.copy(alpha = 0.35f),
+                            color.copy(alpha = 0.02f),
+                        )
+                    ),
+                )
+                drawPath(
+                    line,
+                    color = color,
+                    style = Stroke(width = 5f, cap = StrokeCap.Round),
+                )
+                val peak = point(peakIndex)
+                drawCircle(
+                    color = color,
+                    radius = 9f,
+                    center = peak,
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 4f,
+                    center = peak,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    samples.firstOrNull()?.let {
+                        timeFormat.format(Date(it.timestampMillis))
+                    } ?: "",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    samples.lastOrNull()?.let {
+                        timeFormat.format(Date(it.timestampMillis))
+                    } ?: "",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -1736,25 +2981,18 @@ private fun PackagesTab(script: ScriptItem) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryScreen(onBack: () -> Unit) {
+private fun LibraryScreen(
+    onHome: () -> Unit,
+    onSettings: () -> Unit,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     val store = remember { ScriptStore(context) }
     val scripts = remember { store.list() }
     var selectedId by remember { mutableStateOf(scripts.firstOrNull()?.id) }
     BackHandler { onBack() }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Package library", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    Scaffold { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -1762,6 +3000,12 @@ private fun LibraryScreen(onBack: () -> Unit) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Library",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+            )
             if (scripts.isEmpty()) {
                 Text(
                     "Create a script first, then install packages into it here.",
@@ -1805,7 +3049,15 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
     var githubUrl by remember { mutableStateOf("") }
     var requirements by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf<String?>(null) }
+    var busyLabel by remember { mutableStateOf<String?>(null) }
+    val snackbarHost = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    fun showDone(message: String) {
+        scope.launch {
+            snackbarHost.currentSnackbarData?.dismiss()
+            snackbarHost.showSnackbar(message)
+        }
+    }
     var installed by remember {
         mutableStateOf(PackageManager.installedPackages(scriptDir))
     }
@@ -1832,19 +3084,20 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
                 ?.bufferedReader()?.use { it.readText() }
                 ?: error("Could not read file")
             busy = true
-            note = "Installing from requirements file..."
+            busyLabel = "requirements"
             PackageManager.installRequirements(
                 context = context,
                 scriptDir = scriptDir,
                 requirements = text.lines(),
-                onProgress = { note = it },
-                onDone = { _, message ->
+                onProgress = {},
+                onDone = { ok, message ->
                     busy = false
-                    note = message
+                    busyLabel = null
+                    showDone(if (ok) "Requirements install done" else message)
                     refreshInstalled()
                 },
             )
-        }.onFailure { note = it.message }
+        }.onFailure { showDone(it.message ?: "Could not read file") }
     }
 
     fun runInstall(block: () -> Unit) {
@@ -1859,6 +3112,7 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
             it.description.contains(query, ignoreCase = true)
     }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1918,11 +3172,10 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
                             val removed = PackageManager.uninstall(
                                 scriptDir, packageName
                             )
-                            note = if (removed) {
-                                "Uninstalled $packageName"
-                            } else {
-                                "Could not uninstall $packageName"
-                            }
+                            showDone(
+                                if (removed) "$packageName uninstall done"
+                                else "Could not uninstall $packageName"
+                            )
                             refreshInstalled()
                         }) { Text("Uninstall") }
                     }
@@ -1940,13 +3193,6 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-        }
-        if (note != null) {
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    Text(note!!, Modifier.padding(14.dp))
-                }
-            }
         }
         items(results, key = { it.name }) { pkg ->
             Card(
@@ -1991,49 +3237,71 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
                             enabled = !busy,
                             onClick = {
                                 runInstall {
-                                    note = "Reinstalling ${pkg.name}..."
+                                    busyLabel = pkg.name
                                     PackageManager.install(
                                         context = context,
                                         scriptDir = scriptDir,
                                         packageName = pkg.name,
-                                        onProgress = { note = it },
-                                        onDone = { _, message ->
+                                        onProgress = {},
+                                        onDone = { ok, message ->
                                             busy = false
-                                            note = message
+                                            busyLabel = null
+                                            showDone(
+                                                if (ok) "${pkg.name} install done"
+                                                else message
+                                            )
                                             refreshInstalled()
                                         },
                                     )
                                 }
                             },
                         ) {
-                            Icon(
-                                Icons.Filled.CheckCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Reinstall")
+                            if (busyLabel == pkg.name) {
+                                PockyLoader(Modifier.size(22.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Installing")
+                            } else {
+                                Icon(
+                                    Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Reinstall")
+                            }
                         }
                     } else {
                         Button(
                             enabled = !busy,
                             onClick = {
                                 runInstall {
-                                    note = "Installing ${pkg.name}..."
+                                    busyLabel = pkg.name
                                     PackageManager.install(
                                         context = context,
                                         scriptDir = scriptDir,
                                         packageName = pkg.name,
-                                        onProgress = { note = it },
-                                        onDone = { _, message ->
+                                        onProgress = {},
+                                        onDone = { ok, message ->
                                             busy = false
-                                            note = message
+                                            busyLabel = null
+                                            showDone(
+                                                if (ok) "${pkg.name} install done"
+                                                else message
+                                            )
                                             refreshInstalled()
                                         },
                                     )
                                 }
                             },
-                        ) { Text("Install") }
+                        ) {
+                            if (busyLabel == pkg.name) {
+                                PockyLoader(Modifier.size(22.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Installing")
+                            } else {
+                                Text("Install")
+                            }
+                        }
                     }
                 }
                 if (expandedPackage == pkg.name) {
@@ -2054,15 +3322,19 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
                     enabled = !busy,
                     onClick = {
                         runInstall {
-                            note = "Installing $query from PyPI..."
+                            val target = query.trim()
+                            busyLabel = "pypi"
                             PackageManager.install(
                                 context = context,
                                 scriptDir = scriptDir,
-                                packageName = query.trim(),
-                                onProgress = { note = it },
-                                onDone = { _, message ->
+                                packageName = target,
+                                onProgress = {},
+                                onDone = { ok, message ->
                                     busy = false
-                                    note = message
+                                    busyLabel = null
+                                    showDone(
+                                        if (ok) "$target install done" else message
+                                    )
                                     refreshInstalled()
                                 },
                             )
@@ -2070,13 +3342,19 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        if (isInstalled(query.trim())) {
-                            "Reinstall \"$query\" from PyPI"
-                        } else {
-                            "Install \"$query\" from PyPI"
-                        }
-                    )
+                    if (busyLabel == "pypi") {
+                        PockyLoader(Modifier.size(22.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Installing")
+                    } else {
+                        Text(
+                            if (isInstalled(query.trim())) {
+                                "Reinstall \"$query\" from PyPI"
+                            } else {
+                                "Install \"$query\" from PyPI"
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -2101,20 +3379,32 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
                 enabled = !busy && githubUrl.isNotBlank(),
                 onClick = {
                     runInstall {
-                        note = "Downloading from GitHub..."
+                        busyLabel = "github"
                         PackageManager.installFromGitHub(
                             scriptDir = scriptDir,
                             repoUrl = githubUrl,
-                            onProgress = { note = it },
-                            onDone = { _, message ->
+                            onProgress = {},
+                            onDone = { ok, message ->
                                 busy = false
-                                note = message
+                                busyLabel = null
+                                showDone(
+                                    if (ok) "GitHub package install done"
+                                    else message
+                                )
                                 refreshInstalled()
                             },
                         )
                     }
                 },
-            ) { Text("Install from GitHub") }
+            ) {
+                if (busyLabel == "github") {
+                    PockyLoader(Modifier.size(22.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Installing")
+                } else {
+                    Text("Install from GitHub")
+                }
+            }
         }
         item {
             Text(
@@ -2146,22 +3436,58 @@ private fun PackageInstaller(script: ScriptItem, scriptDir: java.io.File) {
                 enabled = !busy && requirements.isNotBlank(),
                 onClick = {
                     runInstall {
-                        note = "Installing requirements..."
+                        busyLabel = "requirements"
                         PackageManager.installRequirements(
                             context = context,
                             scriptDir = scriptDir,
                             requirements = requirements.lines(),
-                            onProgress = { note = it },
-                            onDone = { _, message ->
+                            onProgress = {},
+                            onDone = { ok, message ->
                                 busy = false
-                                note = message
+                                busyLabel = null
+                                showDone(
+                                    if (ok) "Requirements install done"
+                                    else message
+                                )
                                 refreshInstalled()
                             },
                         )
                     }
                 },
-            ) { Text("Install requirements") }
+            ) {
+                if (busyLabel == "requirements") {
+                    PockyLoader(Modifier.size(22.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Installing")
+                } else {
+                    Text("Install requirements")
+                }
+            }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+    SnackbarHost(
+        hostState = snackbarHost,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(16.dp),
+    ) { data ->
+        Snackbar(
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.inversePrimary,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(data.visuals.message)
+            }
+        }
+    }
     }
 }
