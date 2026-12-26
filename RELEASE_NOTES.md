@@ -1,20 +1,43 @@
-# PockyVPS 1.2.5
+# PockyVPS 1.3.5
 
-Run Python scripts in the background on your Android phone. No server needed.
+Run Python scripts in the background on your Android phone, with
+per-script packages, native packs, modern logs, and env/config
+management. No server needed.
 
-## What is new
+## New in this release
 
-- **Material 3 expressive redesign.** Bottom navigation with directional page transitions, large rounded cards, a floating pill tab bar on the script page, and a new script page with a proper code editor (line numbers, sideways scrolling for long lines, real entry file name such as `bot.py`).
-- **Accent color schemes.** Ocean, Meadow, Violet, Ember and Glacier, each generated as a full Material 3 tonal scheme from its seed color, so the whole UI harmonizes like dynamic color. Theme previews in Settings.
-- **Stats tab.** While a script runs, PockyVPS samples its CPU and memory and shows memory now, peak memory, average CPU, busiest time, uptime, and smooth line charts over time. Sampling can be turned off or set to 5, 15 or 30 seconds in Settings.
-- **Log storage limit.** A slider in Settings (1 to 100 MB) caps log size; the oldest lines are removed automatically.
-- **Backup export and import.** Export every script (code, data and environment values) into one zip and restore it later. Installed packages reinstall from the Library. Keep the backup private, it contains your tokens.
-- **Package install feedback.** Install and uninstall finish with a themed snackbar, and the button itself shows progress instead of a wall of process text.
-- **Hold to delete.** Deleting a script now asks for confirmation with a hold-to-delete button, so a stray tap can never remove a script.
-- **Save code button** at the top of the Code tab, disabled until the code actually changes.
-- **Update check.** The app checks GitHub Releases once a day when opened and shows an update card when a new version is available. Settings also has a manual check.
+- Spotlight feature tour for new users, with Skip, Back, and a
+  replay option in Settings. The tour walks through adding a
+  script, the Library, appearance, and storage and backup.
+- Code history: every save keeps the previous version (last 20),
+  shown as a timeline with a short version ID for each entry.
+  Restoring a version keeps the current code in history too, so
+  you can always go back and forth. Long scripts open in a
+  full-screen read-only preview before restoring.
+- Floating save button in the Code tab: it appears when the code
+  changes and saves with one tap.
+- Restart button: saving code while a script runs replaces the
+  toggle with Restart, so it is clear the script needs a restart
+  to use the new code.
+- Unsaved changes protection: leaving the Code tab with unsaved
+  code asks whether to save, discard, or stay.
+- Log filter and search: All, Errors, and Output chips plus a
+  search box.
+- Error line jump: log lines that name a code line are
+  highlighted; tapping one opens the Code tab at that line.
+- View on GitHub button in Settings.
+- Clear update messages: the app now says exactly whether you
+  are up to date, an update is available, or the check failed.
+
+## Requirements
+
+- Android 8.0 or newer, arm64 (most phones) or x86_64.
+- Native packs are arm64 only.
 
 ## Notes
 
-- This release is signed with the project's release key. If you installed an older debug-signed build, uninstall it once before installing this version; export a backup first to keep your scripts. Future updates will install in place.
-- Android 8.0 or newer, arm64-v8a and x86_64. Bundled CPython 3.14.11 with 17 offline native packs.
+- Scripts and their data are stored inside the app. Export a
+  backup from Settings before uninstalling.
+- If you installed an older debug-signed build, uninstall it
+  once (after exporting a backup) so future updates install
+  in place.

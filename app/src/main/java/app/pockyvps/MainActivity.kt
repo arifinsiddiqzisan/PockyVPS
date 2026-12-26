@@ -71,6 +71,16 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Surface
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableStateMapOf
+import app.pockyvps.data.CodeHistory
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
@@ -173,6 +183,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Spotlight tour targets, registered by the screens themselves. */
+private object TourTargets {
+    val rects = mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>()
+}
+
+private fun Modifier.tourTarget(key: String): Modifier =
+    this.onGloballyPositioned { coords ->
+        val pos = coords.positionInRoot()
+        TourTargets.rects[key] = androidx.compose.ui.geometry.Rect(
+            pos.x, pos.y,
+            pos.x + coords.size.width,
+            pos.y + coords.size.height,
+        )
+    }
+
 private enum class Screen { ONBOARDING, HOME, SETTINGS, ADD_SCRIPT, SCRIPT_DETAIL, LIBRARY }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -188,6 +213,16 @@ private fun PockyRoot() {
     }
     var detailId by remember { mutableStateOf<String?>(null) }
     var showLanguageSheet by remember { mutableStateOf(false) }
+    var tourStep by remember {
+        mutableStateOf(if (prefs.tourSeen) -1 else -1)
+    }
+    val tourTargets = remember {
+        mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>()
+    }
+    fun startTour() {
+        screen = Screen.HOME
+        tourStep = 0
+    }
     val python = remember { PythonRuntime(context) }
     var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
 
@@ -219,6 +254,17 @@ private fun PockyRoot() {
       Scaffold(
         bottomBar = {
             if (mainScreen) {
+                Box(
+                    Modifier.onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        TourTargets.rects["nav"] =
+                            androidx.compose.ui.geometry.Rect(
+                                pos.x, pos.y,
+                                pos.x + coords.size.width,
+                                pos.y + coords.size.height,
+                            )
+                    }
+                ) {
                 PockyBottomNav(
                     selected = when (screen) {
                         Screen.LIBRARY -> "library"
@@ -229,6 +275,7 @@ private fun PockyRoot() {
                     onLibrary = { screen = Screen.LIBRARY },
                     onSettings = { screen = Screen.SETTINGS },
                 )
+                }
             }
         },
         floatingActionButton = {
@@ -236,6 +283,15 @@ private fun PockyRoot() {
                 androidx.compose.material3.ExtendedFloatingActionButton(
                     onClick = { showLanguageSheet = true },
                     shape = RoundedCornerShape(50),
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        TourTargets.rects["fab"] =
+                            androidx.compose.ui.geometry.Rect(
+                                pos.x, pos.y,
+                                pos.x + coords.size.width,
+                                pos.y + coords.size.height,
+                            )
+                    },
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -274,6 +330,7 @@ private fun PockyRoot() {
                 onFinish = {
                     prefs.onboardingDone = true
                     screen = Screen.HOME
+                    if (!prefs.tourSeen) tourStep = 0
                 },
             )
             Screen.HOME -> HomeScreen(
@@ -290,6 +347,8 @@ private fun PockyRoot() {
                 accent = accent,
                 onAccent = { accent = it; prefs.accent = it },
                 onReplayWelcome = { screen = Screen.ONBOARDING },
+                        onReplayTour = { startTour() },
+                        tourStep = tourStep,
                 onHome = { screen = Screen.HOME },
                 onLibrary = { screen = Screen.LIBRARY },
                 onBack = { screen = Screen.HOME },
@@ -396,7 +455,174 @@ private fun PockyRoot() {
       }
       }
 
-      if (showLanguageSheet) {
+      if (tourStep >= 0) {
+        // Each step lives on its own screen; the card sits away
+        // from the highlighted control so it never covers it.
+        data class TourStep(
+            val screen: Screen,
+            val target: String,
+            val cardAtTop: Boolean,
+            val title: String,
+            val body: String,
+        )
+        val steps = listOf(
+            TourStep(
+                Screen.HOME, "fab", cardAtTop = true,
+                "Add your first script",
+                "This New script button is where it starts. " +
+                    "Paste your code, import a file or zip, or " +
+                    "pull a project from GitHub.",
+            ),
+            TourStep(
+                Screen.LIBRARY, "library", cardAtTop = false,
+                "The Library",
+                "This page is empty because you have no scripts " +
+                    "yet. Once you add one, you install its " +
+                    "Python packages from here, and they stay " +
+                    "separate for each script.",
+            ),
+            TourStep(
+                Screen.SETTINGS, "settings-appearance",
+                cardAtTop = false,
+                "Make it yours",
+                "Here you choose how the app looks: light, " +
+                    "dark, or AMOLED, colors from your " +
+                    "wallpaper, or one of the accent colors.",
+            ),
+            TourStep(
+                Screen.SETTINGS, "settings-storage",
+                cardAtTop = true,
+                "Storage and backup",
+                "Your scripts live inside the app, so this " +
+                    "section matters. Set how much space logs " +
+                    "may use, and export a backup file you can " +
+                    "import again on any phone.",
+            ),
+            TourStep(
+                Screen.HOME, "fab", cardAtTop = true,
+                "Run it in the background",
+                "Each script gets a toggle on Home. Turn it on " +
+                    "and it keeps running. Open the script for " +
+                    "its logs, packages, code, and stats.",
+            ),
+        )
+        val step = steps[tourStep.coerceIn(0, steps.lastIndex)]
+        LaunchedEffect(tourStep) {
+            if (screen != step.screen) screen = step.screen
+        }
+        val rect = TourTargets.rects[step.target]
+        // The overlay swallows every touch, so the navigation bar
+        // and buttons underneath cannot be used during the tour.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember {
+                        androidx.compose.foundation.interaction
+                            .MutableInteractionSource()
+                    },
+                    indication = null,
+                ) {}
+        ) {
+            androidx.compose.foundation.Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(alpha = 0.99f)
+            ) {
+                drawRect(Color.Black.copy(alpha = 0.72f))
+                if (rect != null) {
+                    drawRoundRect(
+                        color = Color.Transparent,
+                        topLeft = androidx.compose.ui.geometry.Offset(
+                            rect.left - 14f, rect.top - 14f
+                        ),
+                        size = androidx.compose.ui.geometry.Size(
+                            rect.width + 28f, rect.height + 28f
+                        ),
+                        cornerRadius =
+                            androidx.compose.ui.geometry.CornerRadius(
+                                48f, 48f
+                            ),
+                        blendMode =
+                            androidx.compose.ui.graphics.BlendMode.Clear,
+                    )
+                }
+            }
+            Card(
+                Modifier
+                    .align(
+                        if (step.cardAtTop) Alignment.TopCenter
+                        else Alignment.BottomCenter
+                    )
+                    .padding(
+                        horizontal = 24.dp,
+                        vertical = if (step.cardAtTop) 72.dp else 120.dp,
+                    )
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor =
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            ) {
+                Column(Modifier.padding(24.dp)) {
+                    Text(
+                        "Step ${tourStep + 1} of ${steps.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        step.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        step.body,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = {
+                            prefs.tourSeen = true
+                            tourStep = -1
+                            screen = Screen.HOME
+                        }) { Text("Skip tour") }
+                        Spacer(Modifier.weight(1f))
+                        if (tourStep > 0) {
+                            TextButton(onClick = { tourStep -= 1 }) {
+                                Text("Back")
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Button(onClick = {
+                            if (tourStep >= steps.lastIndex) {
+                                prefs.tourSeen = true
+                                tourStep = -1
+                                screen = Screen.HOME
+                            } else {
+                                tourStep += 1
+                            }
+                        }) {
+                            Text(
+                                if (tourStep >= steps.lastIndex) {
+                                    "Done"
+                                } else {
+                                    "Next"
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showLanguageSheet) {
         ModalBottomSheet(onDismissRequest = { showLanguageSheet = false }) {
             Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Text(
@@ -1048,6 +1274,8 @@ private fun SettingsScreen(
     accent: String,
     onAccent: (String) -> Unit,
     onReplayWelcome: () -> Unit,
+    onReplayTour: () -> Unit = {},
+    tourStep: Int = -1,
     onHome: () -> Unit,
     onLibrary: () -> Unit,
     onBack: () -> Unit,
@@ -1056,6 +1284,15 @@ private fun SettingsScreen(
     val prefs = remember { Prefs(context) }
     var notificationMode by remember { mutableStateOf(prefs.notificationMode) }
     val python = remember { PythonRuntime(context) }
+    val settingsScroll = rememberScrollState()
+    LaunchedEffect(tourStep) {
+        when (tourStep) {
+            2 -> settingsScroll.animateScrollTo(0)
+            3 -> settingsScroll.animateScrollTo(
+                settingsScroll.maxValue / 2
+            )
+        }
+    }
     BackHandler { onBack() }
 
     Scaffold { padding ->
@@ -1064,16 +1301,15 @@ private fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(settingsScroll),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Spacer(Modifier.height(16.dp))
             Text(
                 "Settings",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
             )
-            SettingsSection("Appearance") {
+            SettingsSection("Appearance", tourKey = "settings-appearance") {
                 Text("Theme", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf(
@@ -1298,7 +1534,7 @@ private fun SettingsScreen(
                 )
             }
 
-            SettingsSection("Storage and backup") {
+            SettingsSection("Storage and backup", tourKey = "settings-storage") {
                 var logLimit by remember {
                     mutableStateOf(prefs.logLimitMb.toFloat())
                 }
@@ -1420,7 +1656,7 @@ private fun SettingsScreen(
 
             SettingsSection("About") {
                 Text(
-                    "PockyVPS 1.2.5",
+                    "PockyVPS 1.3.5",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
@@ -1435,6 +1671,26 @@ private fun SettingsScreen(
                 OutlinedButton(onClick = onReplayWelcome) {
                     Text("Replay welcome pages")
                 }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onReplayTour) {
+                    Text("Replay feature tour")
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(
+                                    "https://github.com/" +
+                                        "arifinsiddiqzisan/PockyVPS"
+                                ),
+                            )
+                        )
+                    }
+                }) {
+                    Text("View on GitHub")
+                }
                 var updateNote by remember { mutableStateOf<String?>(null) }
                 var updateInfo by remember {
                     mutableStateOf<UpdateInfo?>(null)
@@ -1445,15 +1701,33 @@ private fun SettingsScreen(
                     onClick = {
                         checkingUpdate = true
                         updateNote = null
-                        UpdateChecker.check(BuildConfig.VERSION_NAME) { info ->
+                        UpdateChecker.checkDetailed(
+                            BuildConfig.VERSION_NAME
+                        ) { result ->
                             checkingUpdate = false
-                            updateInfo = info
-                            updateNote = if (info == null) {
-                                "You are on the latest version, or " +
-                                    "GitHub could not be reached."
-                            } else {
-                                "Version ${info.latestVersion} is " +
-                                    "available on GitHub."
+                            when (result) {
+                                is app.pockyvps.runtime
+                                    .UpdateResult.Available -> {
+                                    updateInfo = result.info
+                                    updateNote =
+                                        "Version " +
+                                            "${result.info.latestVersion} " +
+                                            "is available."
+                                }
+                                app.pockyvps.runtime
+                                    .UpdateResult.UpToDate -> {
+                                    updateInfo = null
+                                    updateNote =
+                                        "You are on the latest version."
+                                }
+                                app.pockyvps.runtime
+                                    .UpdateResult.Failed -> {
+                                    updateInfo = null
+                                    updateNote =
+                                        "Could not check for updates. " +
+                                            "Check your connection " +
+                                            "and try again."
+                                }
                             }
                         }
                     },
@@ -1512,9 +1786,13 @@ private fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
+private fun SettingsSection(
+    title: String,
+    tourKey: String? = null,
+    content: @Composable () -> Unit,
+) {
     Card(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().then(if (tourKey != null) Modifier.tourTarget(tourKey) else Modifier),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1671,6 +1949,8 @@ private fun CodeEditorCard(
     fileName: String,
     code: String,
     onCodeChange: (String) -> Unit,
+    highlightLine: Int? = null,
+    readOnly: Boolean = false,
 ) {
     Card(
         Modifier.fillMaxWidth(),
@@ -1724,7 +2004,18 @@ private fun CodeEditorCard(
                         )
                     }
                 }
-                BasicTextField(
+                if (readOnly) {
+                    // Plain text: no cursor, no keyboard, ever.
+                    Text(
+                        code,
+                        style = codeStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 14.dp, end = 16.dp, top = 16.dp),
+                    )
+                } else BasicTextField(
                     value = code,
                     onValueChange = onCodeChange,
                     textStyle = codeStyle.copy(
@@ -2083,7 +2374,7 @@ private fun AddScriptScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            CodeEditorCard(entryName, code) { code = it }
+            CodeEditorCard(entryName, code, onCodeChange = { code = it })
 
             Text(
                 "Environment variables",
@@ -2211,8 +2502,397 @@ private fun ScriptDetailScreen(
     }
     var tab by remember { mutableStateOf(DetailTab.OVERVIEW) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    // Where the user tried to go with unsaved code changes: another
+    // tab, or back out of the script page (null tab means back).
+    var pendingLeave by remember { mutableStateOf<DetailTab?>(null) }
+    var needsRestart by remember { mutableStateOf(false) }
+    var highlightLine by remember { mutableStateOf<Int?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
+    var showUnsavedDialog by remember { mutableStateOf(false) }
     val current = script
-    BackHandler { onBack() }
+    val codeDirty = code != savedCode
+
+    fun saveCode() {
+        val item = current ?: return
+        // Archive the previous version so it can be restored later.
+        CodeHistory.archive(store.scriptDir(item), savedCode)
+        val merged = item.environment.toMutableMap()
+        detectEnvNames(code).forEach { key ->
+            if (key !in merged) merged[key] = ""
+        }
+        store.update(item.copy(environment = merged), code)
+        script = store.get(item.id)
+        savedCode = code
+        highlightLine = null
+        if (ScriptManager.isRunning(item.id)) {
+            needsRestart = true
+        }
+    }
+
+    fun requestLeave(target: DetailTab?) {
+        if (tab == DetailTab.CODE && codeDirty) {
+            pendingLeave = target
+            showUnsavedDialog = true
+        } else if (target == null) {
+            onBack()
+        } else {
+            tab = target
+        }
+    }
+
+    BackHandler { requestLeave(null) }
+
+    if (showUnsavedDialog && current != null) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedDialog = false },
+            title = { Text("Unsaved changes") },
+            text = {
+                Text(
+                    "You changed the code but did not save it. " +
+                        "Save your changes, or discard them?"
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    saveCode()
+                    showUnsavedDialog = false
+                    val target = pendingLeave
+                    if (target == null) onBack() else tab = target
+                }) { Text("Save changes") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        code = savedCode
+                        showUnsavedDialog = false
+                        val target = pendingLeave
+                        if (target == null) onBack() else tab = target
+                    }) { Text("Discard") }
+                    TextButton(onClick = {
+                        showUnsavedDialog = false
+                    }) { Text("Stay") }
+                }
+            },
+        )
+    }
+
+    if (showHistory && current != null) {
+        val versions = CodeHistory.list(store.scriptDir(current))
+        var preview by remember {
+            mutableStateOf<CodeHistory.Version?>(null)
+        }
+        var fullPreview by remember {
+            mutableStateOf<CodeHistory.Version?>(null)
+        }
+        ModalBottomSheet(onDismissRequest = { showHistory = false }) {
+            Column(
+                Modifier
+                    .padding(horizontal = 24.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    "Code history",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(16.dp))
+
+                @Composable
+                fun TimelineRow(
+                    dot: @Composable () -> Unit,
+                    content: @Composable () -> Unit,
+                ) {
+                    Row(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.width(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            dot()
+                            Box(
+                                Modifier
+                                    .width(2.dp)
+                                    .height(44.dp)
+                                    .background(
+                                        MaterialTheme.colorScheme.primary
+                                            .copy(alpha = 0.5f)
+                                    )
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) { content() }
+                    }
+                }
+
+                if (codeDirty) {
+                    TimelineRow(
+                        dot = {
+                            Box(
+                                Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        MaterialTheme.colorScheme
+                                            .surfaceVariant
+                                    )
+                            )
+                        },
+                    ) {
+                        Text(
+                            "Unsaved changes",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                        Text(
+                            "Not saved yet",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                    }
+                }
+
+                TimelineRow(
+                    dot = {
+                        Box(
+                            Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    },
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Current",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            CodeHistory.idOf(savedCode),
+                            style = MaterialTheme.typography.labelMedium
+                                .copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    MaterialTheme.colorScheme
+                                        .primaryContainer
+                                )
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    Text(
+                        "The code saved now",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (versions.isEmpty()) {
+                    Text(
+                        "No earlier versions yet. Every save keeps " +
+                            "the previous code here.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 40.dp),
+                    )
+                }
+
+                versions.forEach { version ->
+                    val versionCode = CodeHistory.read(version)
+                    val label = SimpleDateFormat(
+                        "dd MMM, HH:mm", Locale.getDefault()
+                    ).format(Date(version.timestampMillis))
+                    TimelineRow(
+                        dot = {
+                            Box(
+                                Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        MaterialTheme.colorScheme.primary
+                                            .copy(alpha = 0.7f)
+                                    )
+                            )
+                        },
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography
+                                            .titleSmall,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        CodeHistory.idOf(versionCode),
+                                        style = MaterialTheme.typography
+                                            .labelMedium.copy(
+                                                fontFamily =
+                                                    FontFamily.Monospace
+                                            ),
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                MaterialTheme.colorScheme
+                                                    .surfaceContainerHigh
+                                            )
+                                            .padding(
+                                                horizontal = 8.dp,
+                                                vertical = 2.dp,
+                                            ),
+                                    )
+                                }
+                                Text(
+                                    versionCode.lines()
+                                        .firstOrNull { it.isNotBlank() }
+                                        ?.trim()?.take(48) ?: "",
+                                    style = MaterialTheme.typography
+                                        .bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            TextButton(onClick = {
+                                preview = if (preview == version) {
+                                    null
+                                } else {
+                                    version
+                                }
+                            }) { Text("View") }
+                            Button(onClick = {
+                                code = versionCode
+                                saveCode()
+                                showHistory = false
+                            }) { Text("Restore") }
+                        }
+                        if (preview == version) {
+                            Spacer(Modifier.height(8.dp))
+                            Card(
+                                onClick = { fullPreview = version },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme
+                                        .colorScheme.surfaceContainerLow,
+                                ),
+                            ) {
+                                Text(
+                                    versionCode.lines().take(20)
+                                        .joinToString("\n"),
+                                    style = MaterialTheme.typography
+                                        .bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                                Text(
+                                    "${versionCode.lines().size} lines. " +
+                                        "Tap to view the full code.",
+                                    style = MaterialTheme.typography
+                                        .labelMedium,
+                                    color = MaterialTheme.colorScheme
+                                        .primary,
+                                    modifier = Modifier.padding(
+                                        start = 14.dp, bottom = 12.dp
+                                    ),
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(32.dp))
+            }
+        }
+        fullPreview?.let { version ->
+            val versionCode = CodeHistory.read(version)
+            val label = SimpleDateFormat(
+                "dd MMM, HH:mm", Locale.getDefault()
+            ).format(Date(version.timestampMillis))
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { fullPreview = null },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                ),
+            ) {
+                Surface(
+                    Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 20.dp, bottom = 56.dp)
+                            .navigationBarsPadding()
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Version " +
+                                        CodeHistory.idOf(versionCode),
+                                    style = MaterialTheme.typography
+                                        .titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    "$label, " +
+                                        "${versionCode.lines().size} lines",
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = { fullPreview = null }
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "Close",
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Box(Modifier.weight(1f)) {
+                            CodeEditorCard(
+                                current.entryFile, versionCode,
+                                onCodeChange = {},
+                                readOnly = true,
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            onClick = {
+                                code = versionCode
+                                saveCode()
+                                fullPreview = null
+                                showHistory = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Restore this version") }
+                    }
+                }
+            }
+        }
+    }
 
     if (showDeleteConfirm && current != null) {
         AlertDialog(
@@ -2243,9 +2923,30 @@ private fun ScriptDetailScreen(
     }
 
     Scaffold(
+        floatingActionButton = {
+            AnimatedVisibility(
+                visible = tab == DetailTab.CODE && codeDirty,
+                enter = slideInVertically(tween(300)) { it } +
+                    fadeIn(tween(300)),
+                exit = slideOutVertically(tween(250)) { it } +
+                    fadeOut(tween(250)),
+            ) {
+                androidx.compose.material3.FloatingActionButton(
+                    onClick = {
+                        saveCode()
+                        savedNote = "Saved."
+                    },
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(Icons.Filled.Check, contentDescription = "Save code")
+                }
+            }
+        },
         bottomBar = {
             if (current != null) {
-                DetailTabBar(tab) { tab = it }
+                DetailTabBar(tab) { requestLeave(it) }
             }
         },
         topBar = {
@@ -2254,7 +2955,7 @@ private fun ScriptDetailScreen(
                     Text(current?.name ?: "Script", fontWeight = FontWeight.SemiBold)
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { requestLeave(null) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -2314,13 +3015,33 @@ private fun ScriptDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(
-                        checked = running,
-                        onCheckedChange = { on ->
-                            if (on) ScriptManager.start(context, current)
-                            else ScriptManager.stop(context, current.id)
-                        },
-                    )
+                    if (needsRestart && running) {
+                        Button(onClick = {
+                            ScriptManager.stop(context, current.id)
+                            ScriptManager.start(context, current)
+                            needsRestart = false
+                        }) {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Restart")
+                        }
+                    } else {
+                        Switch(
+                            checked = running,
+                            onCheckedChange = { on ->
+                                if (on) {
+                                    ScriptManager.start(context, current)
+                                } else {
+                                    ScriptManager.stop(context, current.id)
+                                    needsRestart = false
+                                }
+                            },
+                        )
+                    }
                 }
             }
 
@@ -2330,7 +3051,13 @@ private fun ScriptDetailScreen(
                     onOpenLogs = { tab = DetailTab.LOGS },
                     onOpenPackages = { tab = DetailTab.PACKAGES },
                 )
-                DetailTab.LOGS -> LogsTab(script = current)
+                DetailTab.LOGS -> LogsTab(
+                    script = current,
+                    onErrorLine = { line ->
+                        highlightLine = line
+                        tab = DetailTab.CODE
+                    },
+                )
                 DetailTab.PACKAGES -> PackagesTab(script = current)
                 DetailTab.STATS -> StatsTab(script = current)
                 DetailTab.CODE -> Column(
@@ -2339,51 +3066,40 @@ private fun ScriptDetailScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Save sits at the top and stays disabled until
-                    // the code actually changes.
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Button(
-                            enabled = code != savedCode,
-                            onClick = {
-                                // Pick up any new env vars the edited
-                                // code reads.
-                                val merged =
-                                    current.environment.toMutableMap()
-                                detectEnvNames(code).forEach { key ->
-                                    if (key !in merged) merged[key] = ""
-                                }
-                                val updated =
-                                    current.copy(environment = merged)
-                                store.update(updated, code)
-                                script = store.get(current.id)
-                                savedCode = code
-                                savedNote = if (running) {
-                                    "Saved. Restart the script to " +
-                                        "apply changes."
-                                } else {
-                                    "Saved."
-                                }
+                        Text(
+                            when {
+                                codeDirty -> "Unsaved changes"
+                                highlightLine != null ->
+                                    "Error on line $highlightLine"
+                                else -> "Saved"
                             },
-                        ) { Text("Save code") }
-                        if (code != savedCode) {
-                            Text(
-                                "Unsaved changes",
-                                color = MaterialTheme.colorScheme
-                                    .onSurfaceVariant,
+                            color = if (highlightLine != null && !codeDirty) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(onClick = { showHistory = true }) {
+                            Icon(
+                                Icons.Filled.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
                             )
-                        } else if (savedNote != null) {
-                            Text(
-                                savedNote!!,
-                                color = MaterialTheme.colorScheme
-                                    .onSurfaceVariant,
-                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("History")
                         }
                     }
-                    CodeEditorCard(current.entryFile, code) { code = it }
-                    Spacer(Modifier.height(24.dp))
+                    CodeEditorCard(
+                        current.entryFile, code,
+                        onCodeChange = { code = it },
+                        highlightLine = highlightLine,
+                    )
+                    Spacer(Modifier.height(96.dp))
                 }
             }
         }
@@ -2883,15 +3599,38 @@ private fun OverviewTab(
 }
 
 @Composable
-private fun LogsTab(script: ScriptItem) {
+private fun LogsTab(
+    script: ScriptItem,
+    onErrorLine: (Int) -> Unit = {},
+) {
     val logLines = ScriptManager.logLines(script.id)
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
+    var filter by remember { mutableStateOf("All") }
+    var search by remember { mutableStateOf("") }
 
-    LaunchedEffect(logLines.size, follow) {
-        if (follow && logLines.isNotEmpty()) {
-            listState.animateScrollToItem(logLines.size - 1)
+    fun isErrorLine(text: String, isError: Boolean): Boolean =
+        isError && (
+            text.contains("ERROR") || text.contains("Traceback") ||
+                text.contains("Exception") || text.contains("Error:") ||
+                text.contains("error", ignoreCase = true)
+            )
+
+    val visible = logLines.filter { line ->
+        val matchesFilter = when (filter) {
+            "Errors" -> isErrorLine(line.text, line.isError)
+            "Output" -> !line.isError
+            else -> true
+        }
+        val matchesSearch = search.isBlank() ||
+            line.text.contains(search, ignoreCase = true)
+        matchesFilter && matchesSearch
+    }
+
+    LaunchedEffect(visible.size, follow) {
+        if (follow && visible.isNotEmpty()) {
+            listState.animateScrollToItem(visible.size - 1)
         }
     }
 
@@ -2914,15 +3653,41 @@ private fun LogsTab(script: ScriptItem) {
                 Text("Clear")
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("All", "Errors", "Output").forEach { option ->
+                if (filter == option) {
+                    Button(onClick = {}) { Text(option) }
+                } else {
+                    OutlinedButton(onClick = { filter = option }) {
+                        Text(option)
+                    }
+                }
+            }
+        }
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            label = { Text("Search logs") },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null)
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
         Card(
             Modifier
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            if (logLines.isEmpty()) {
+            if (visible.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "No output yet. Turn the script on.",
+                        if (logLines.isEmpty()) {
+                            "No output yet. Turn the script on."
+                        } else {
+                            "No log lines match this filter."
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -2934,30 +3699,56 @@ private fun LogsTab(script: ScriptItem) {
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(logLines.toList()) { line ->
-                        Row {
+                    items(visible) { line ->
+                        val errorLine = isErrorLine(line.text, line.isError)
+                        // Python tracebacks name the failing line:
+                        //   File ".../bot.py", line 42, in <module>
+                        val codeLine = Regex(
+                            """line (\d+)"""
+                        ).find(line.text)?.groupValues?.get(1)?.toIntOrNull()
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (codeLine != null) {
+                                        MaterialTheme.colorScheme
+                                            .errorContainer.copy(alpha = 0.45f)
+                                    } else {
+                                        Color.Transparent
+                                    }
+                                )
+                                .clickable(enabled = codeLine != null) {
+                                    codeLine?.let(onErrorLine)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                        ) {
                             Text(
                                 timeFormat.format(Date(line.timestampMillis)),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.width(10.dp))
-                            val looksLikeError = line.isError && (
-                                line.text.contains("ERROR") ||
-                                    line.text.contains("Traceback") ||
-                                    line.text.contains("Exception") ||
-                                    line.text.contains("Error:")
-                                )
                             Text(
                                 redactSecrets(line.text),
                                 style = MaterialTheme.typography.bodyMedium
                                     .copy(fontFamily = FontFamily.Monospace),
-                                color = if (looksLikeError) {
+                                color = if (errorLine) {
                                     MaterialTheme.colorScheme.error
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
+                                modifier = Modifier.weight(1f),
                             )
+                            if (codeLine != null) {
+                                Icon(
+                                    Icons.Filled.Code,
+                                    contentDescription =
+                                        "Open line $codeLine in code",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 }
@@ -3009,6 +3800,7 @@ private fun LibraryScreen(
             if (scripts.isEmpty()) {
                 Text(
                     "Create a script first, then install packages into it here.",
+                    modifier = Modifier.tourTarget("library"),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3016,6 +3808,7 @@ private fun LibraryScreen(
                 Text(
                     "Install into script",
                     style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.tourTarget("library"),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     scripts.forEach { script ->

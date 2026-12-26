@@ -13,8 +13,8 @@ android {
         applicationId = "app.pockyvps"
         minSdk = 26
         targetSdk = 35
-        versionCode = 125
-        versionName = "1.2.5"
+        versionCode = 135
+        versionName = "1.3.5"
 
         // The CPython interpreter ships as a native executable inside the APK.
         // arm64-v8a covers current phones; x86_64 covers emulators.

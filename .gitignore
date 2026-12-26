@@ -10,6 +10,8 @@ runtime-dist/*.tar.gz
 runtime-dist/extracted/
 native-packs/dist-*/
 *.apk
+
+# Signing material must never be committed
 *.keystore
 *.jks
 keystore-base64.txt

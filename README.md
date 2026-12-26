@@ -39,7 +39,11 @@
   <img src="docs/screenshots/theme.png" width="220" alt="Theme">
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/history.png" width="220" alt="History">
+  <img src="docs/screenshots/history_preview.png" width="220" alt="History Preview">
 
+</p>
 
 # PockyVPS
 

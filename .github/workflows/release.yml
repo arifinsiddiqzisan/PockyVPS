@@ -35,7 +35,10 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease -Dorg.gradle.jvmargs="-Xmx4g"
+        # gradle.properties keeps a small heap for low-memory local
+        # builds; CI runners have room for more, and dex merging
+        # runs out of memory without it.
+        run: ./gradlew assembleRelease -Dorg.gradle.jvmargs="-Xmx4g" 
 
       - name: Name the APK after the version
         run: |

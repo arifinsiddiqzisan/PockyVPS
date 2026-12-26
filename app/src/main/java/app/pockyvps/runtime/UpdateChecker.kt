@@ -18,12 +18,27 @@ data class UpdateInfo(
  * normal flow, and an in-place update needs the same signing key
  * as the installed build.
  */
+sealed interface UpdateResult {
+    data class Available(val info: UpdateInfo) : UpdateResult
+    data object UpToDate : UpdateResult
+    data object Failed : UpdateResult
+}
+
 object UpdateChecker {
     private const val LATEST_RELEASE =
         "https://api.github.com/repos/arifinsiddiqzisan/PockyVPS" +
             "/releases/latest"
 
     fun check(currentVersion: String, onResult: (UpdateInfo?) -> Unit) {
+        checkDetailed(currentVersion) { result ->
+            onResult((result as? UpdateResult.Available)?.info)
+        }
+    }
+
+    fun checkDetailed(
+        currentVersion: String,
+        onResult: (UpdateResult) -> Unit,
+    ) {
         thread(isDaemon = true, name = "pocky-update-check") {
             val info = runCatching {
                 val connection = URL(LATEST_RELEASE)
@@ -59,9 +74,16 @@ object UpdateChecker {
                     releaseUrl = json.optString("html_url"),
                     apkUrl = apkUrl,
                     notes = json.optString("body").take(600),
-                ).takeIf { isNewer(it.latestVersion, currentVersion) }
+                )
             }.getOrNull()
-            onResult(info)
+            onResult(
+                when {
+                    info == null -> UpdateResult.Failed
+                    isNewer(info.latestVersion, currentVersion) ->
+                        UpdateResult.Available(info)
+                    else -> UpdateResult.UpToDate
+                }
+            )
         }
     }
 

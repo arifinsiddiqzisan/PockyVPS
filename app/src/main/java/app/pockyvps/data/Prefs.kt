@@ -55,6 +55,10 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean(KEY_STATS_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_STATS_ENABLED, value).apply()
 
+    var tourSeen: Boolean
+        get() = prefs.getBoolean("tour_seen", false)
+        set(value) = prefs.edit().putBoolean("tour_seen", value).apply()
+
     var statsIntervalSeconds: Int
         get() = prefs.getInt(KEY_STATS_INTERVAL, 15)
         set(value) = prefs.edit().putInt(KEY_STATS_INTERVAL, value).apply()
