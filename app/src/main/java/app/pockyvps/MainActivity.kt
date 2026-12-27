@@ -1656,7 +1656,7 @@ private fun SettingsScreen(
 
             SettingsSection("About") {
                 Text(
-                    "PockyVPS 1.3.5",
+                    "PockyVPS 1.3.6",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(

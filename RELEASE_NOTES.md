@@ -1,4 +1,4 @@
-# PockyVPS 1.3.5
+# PockyVPS 1.3.6
 
 Run Python scripts in the background on your Android phone, with
 per-script packages, native packs, modern logs, and env/config
@@ -28,6 +28,10 @@ management. No server needed.
 - View on GitHub button in Settings.
 - Clear update messages: the app now says exactly whether you
   are up to date, an update is available, or the check failed.
+- Fixed the update check itself: in 1.2.5 and 1.3.5 the result
+  never reached the screen, so no update was ever shown. If you
+  are on one of those versions, install 1.3.6 manually from
+  GitHub once; updates after that will show in the app.
 
 ## Requirements
 

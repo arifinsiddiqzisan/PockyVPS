@@ -1,5 +1,7 @@
 package app.pockyvps.runtime
 
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -76,14 +78,19 @@ object UpdateChecker {
                     notes = json.optString("body").take(600),
                 )
             }.getOrNull()
-            onResult(
-                when {
+            // Callers update Compose state, which must happen on
+            // the main thread; posting from this background thread
+            // silently left the UI unchanged.
+            Handler(Looper.getMainLooper()).post {
+                onResult(
+                    when {
                     info == null -> UpdateResult.Failed
                     isNewer(info.latestVersion, currentVersion) ->
                         UpdateResult.Available(info)
-                    else -> UpdateResult.UpToDate
-                }
-            )
+                        else -> UpdateResult.UpToDate
+                    }
+                )
+            }
         }
     }
 
