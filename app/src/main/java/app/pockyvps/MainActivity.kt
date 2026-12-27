@@ -71,6 +71,21 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.Fullscreen
+import java.io.File
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Surface
@@ -327,6 +342,12 @@ private fun PockyRoot() {
         ) { currentScreen ->
         when (currentScreen) {
             Screen.ONBOARDING -> OnboardingScreen(
+                dark = when (themeMode) {
+                    ThemeMode.SYSTEM ->
+                        androidx.compose.foundation.isSystemInDarkTheme()
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK, ThemeMode.AMOLED -> true
+                },
                 onFinish = {
                     prefs.onboardingDone = true
                     screen = Screen.HOME
@@ -754,7 +775,7 @@ private data class WelcomePage(val title: String, val body: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OnboardingScreen(onFinish: () -> Unit) {
+private fun OnboardingScreen(dark: Boolean, onFinish: () -> Unit) {
     val pages = listOf(
         WelcomePage(
             "Welcome to PockyVPS",
@@ -816,38 +837,24 @@ private fun OnboardingScreen(onFinish: () -> Unit) {
             }
         },
     ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.height(12.dp))
-            Image(
-                // Not R.mipmap.ic_launcher: that is an adaptive-icon XML,
-                // which Compose painterResource cannot load and crashes on.
-                painter = painterResource(R.drawable.app_icon),
-                contentDescription = "PockyVPS icon",
-                modifier = Modifier
-                    .size(88.dp)
-                    .clip(RoundedCornerShape(24.dp)),
-            )
-            Spacer(Modifier.height(20.dp))
-            if (!isPermissionPage) {
-                Text(
-                    pages[page].title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    pages[page].body,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                val forward = targetState > initialState
+                (slideInHorizontally { width -> if (forward) width else -width } + fadeIn()) togetherWith
+                    (slideOutHorizontally { width -> if (forward) -width else width } + fadeOut())
+            },
+            label = "welcome-pages",
+        ) { currentPage ->
+        if (currentPage == pages.size) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Spacer(Modifier.height(12.dp))
                 Text(
                     "Permissions",
                     style = MaterialTheme.typography.headlineMedium,
@@ -862,12 +869,80 @@ private fun OnboardingScreen(onFinish: () -> Unit) {
                 )
                 Spacer(Modifier.height(16.dp))
                 PermissionCards()
+                Spacer(Modifier.height(24.dp))
             }
-            Spacer(Modifier.height(24.dp))
+        } else {
+            // Avatar placement follows the design: page 1 cropped
+            // at the top, page 2 low on the right, page 3 centered
+            // at the top. White faces on dark, black on light.
+            val avatar = when (currentPage) {
+                0 -> if (dark) R.drawable.avatar_happy_dark
+                    else R.drawable.avatar_happy_light
+                1 -> if (dark) R.drawable.avatar_annoyed_dark
+                    else R.drawable.avatar_annoyed_light
+                else -> if (dark) R.drawable.avatar_calm_dark
+                    else R.drawable.avatar_calm_light
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                when (currentPage) {
+                    0 -> Image(
+                        painter = painterResource(avatar),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(y = (-90).dp)
+                            .size(460.dp)
+                            .graphicsLayer(rotationZ = -18f, alpha = if (dark) 0.68f else 1f),
+                    )
+                    1 -> Image(
+                        painter = painterResource(avatar),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .offset(y = 190.dp)
+                            .size(460.dp)
+                            .graphicsLayer(rotationZ = -18f, scaleX = -1f, alpha = if (dark) 0.68f else 1f),
+                    )
+                    else -> Image(
+                        painter = painterResource(avatar),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(y = (-30).dp)
+                            .size(420.dp)
+                            .graphicsLayer(alpha = if (dark) 0.68f else 1f),
+                    )
+                }
+                Column(
+                    Modifier
+                        .align(
+                            if (currentPage == 1) Alignment.TopStart
+                            else Alignment.CenterStart
+                        )
+                        .padding(horizontal = 32.dp)
+                        .padding(top = if (currentPage == 1) 56.dp else 190.dp),
+                ) {
+                    Text(
+                        pages[currentPage].title,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        pages[currentPage].body,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         }
     }
 }
-
 @Composable
 private fun PermissionCards() {
     val context = LocalContext.current
@@ -1261,6 +1336,238 @@ private fun ScriptCard(
         }
     }
 }
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FullscreenCodeEditor(
+    fileName: String,
+    code: String,
+    onCodeChange: (String) -> Unit,
+    onClose: () -> Unit,
+    onDone: (() -> Unit)? = null,
+) {
+    var search by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
+
+    val matchCount = remember(code, search) {
+        if (search.isBlank()) 0
+        else code.lowercase().split(search.lowercase()).size - 1
+    }
+    val matchLines = remember(code, search) {
+        if (search.isBlank()) emptyList()
+        else {
+            val result = mutableListOf<Int>()
+            var line = 0
+            var scanned = 0
+            var index = code.indexOf(search, ignoreCase = true)
+            while (index >= 0 && result.size < 500) {
+                while (scanned < index) {
+                    if (code[scanned] == '\n') line++
+                    scanned++
+                }
+                result.add(line)
+                index = code.indexOf(search, index + search.length, ignoreCase = true)
+            }
+            result
+        }
+    }
+    var matchIndex by remember(search) { mutableIntStateOf(-1) }
+    val editorScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    fun moveMatch(step: Int) {
+        if (matchLines.isEmpty()) return
+        matchIndex = if (matchIndex < 0) {
+            if (step > 0) 0 else matchLines.lastIndex
+        } else {
+            (matchIndex + step).mod(matchLines.size)
+        }
+        val targetLine = matchLines[matchIndex]
+        scope.launch {
+            val targetPx = with(density) { (targetLine * 24).dp.roundToPx() }
+            editorScroll.animateScrollTo(targetPx)
+        }
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(
+                Modifier.fillMaxSize()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 20.dp, bottom = 56.dp)
+                    .navigationBarsPadding()
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            fileName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "${code.count { it == '\n' } + 1} lines",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { showSearch = !showSearch }) {
+                        Icon(Icons.Filled.Search, contentDescription = "Search in code")
+                    }
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close")
+                    }
+                }
+                if (showSearch) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        label = { Text("Search in code") },
+                        trailingIcon = {
+                            if (search.isNotBlank()) {
+                                Text(
+                                    "$matchCount found",
+                                    modifier = Modifier.padding(end = 12.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Box(Modifier.weight(1f)) {
+                    CodeEditorCard(
+                        fileName, code,
+                        onCodeChange = onCodeChange,
+                        searchQuery = search,
+                        scrollState = editorScroll,
+                        selectedMatch = matchIndex,
+                    )
+                    if (search.isNotBlank() && matchLines.isNotEmpty()) {
+                        Column(
+                            Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SmallFloatingActionButton(onClick = { moveMatch(-1) }) {
+                                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Previous match")
+                            }
+                            SmallFloatingActionButton(onClick = { moveMatch(1) }) {
+                                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Next match")
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = { onDone?.invoke(); onClose() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Done")
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun CodeViewer(
+    fileName: String,
+    code: String,
+    highlightLine: Int? = null,
+    modifier: Modifier = Modifier,
+) {
+    val lines = remember(code) { code.split("\n") }
+    var ready by remember(code) { mutableStateOf(lines.size < 500) }
+    var showLoader by remember(code) { mutableStateOf(false) }
+    LaunchedEffect(code) {
+        if (!ready) {
+            kotlinx.coroutines.delay(300)
+            if (!ready) showLoader = true
+            kotlinx.coroutines.delay(50)
+            ready = true
+            showLoader = false
+        }
+    }
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                fileName,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.weight(1f)) {
+                if (!ready) {
+                    if (showLoader) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            PockyLoader()
+                        }
+                    }
+                } else {
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(highlightLine) {
+                        if (highlightLine != null && highlightLine in 1..lines.size) {
+                            listState.scrollToItem((highlightLine - 3).coerceAtLeast(0))
+                        }
+                    }
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                            items(lines.size) { index ->
+                                Row(
+                                    Modifier.fillMaxWidth().then(
+                                        if (highlightLine == index + 1) {
+                                            Modifier.background(
+                                                MaterialTheme.colorScheme.errorContainer
+                                            )
+                                        } else Modifier
+                                    )
+                                ) {
+                                    Text(
+                                        "${index + 1}",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            lineHeight = 24.sp,
+                                        ),
+                                        color = if (highlightLine == index + 1) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                        modifier = Modifier.width(44.dp).padding(end = 12.dp),
+                                    )
+                                    Text(
+                                        lines[index].ifEmpty { " " },
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            lineHeight = 24.sp,
+                                        ),
+                                        softWrap = false,
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 // ------------------------------------------------------------------ settings
 
@@ -1656,7 +1963,7 @@ private fun SettingsScreen(
 
             SettingsSection("About") {
                 Text(
-                    "PockyVPS 1.3.6",
+                    "PockyVPS 1.5.2",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
@@ -1951,6 +2258,11 @@ private fun CodeEditorCard(
     onCodeChange: (String) -> Unit,
     highlightLine: Int? = null,
     readOnly: Boolean = false,
+    maxHeight: androidx.compose.ui.unit.Dp? = null,
+    onFullscreen: (() -> Unit)? = null,
+    searchQuery: String = "",
+    scrollState: androidx.compose.foundation.ScrollState? = null,
+    selectedMatch: Int = -1,
 ) {
     Card(
         Modifier.fillMaxWidth(),
@@ -1977,7 +2289,17 @@ private fun CodeEditorCard(
                     fileName,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
                 )
+                if (onFullscreen != null) {
+                    IconButton(onClick = onFullscreen) {
+                        Icon(
+                            Icons.Filled.Fullscreen,
+                            contentDescription = "Full screen editor",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
             }
             val codeStyle = MaterialTheme.typography.bodyMedium.copy(
                 fontFamily = FontFamily.Monospace,
@@ -1986,7 +2308,11 @@ private fun CodeEditorCard(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 240.dp)
+                    .heightIn(
+                        min = 240.dp,
+                        max = maxHeight ?: androidx.compose.ui.unit.Dp.Infinity,
+                    )
+                    .verticalScroll(scrollState ?: rememberScrollState())
                     .padding(bottom = 16.dp),
             ) {
                 Column(
@@ -1996,13 +2322,14 @@ private fun CodeEditorCard(
                     horizontalAlignment = Alignment.End,
                 ) {
                     val lineCount = code.count { it == '\n' } + 1
-                    (1..lineCount).forEach { line ->
-                        Text(
-                            line.toString(),
-                            style = codeStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        remember(lineCount) {
+                            (1..lineCount).joinToString("\n")
+                        },
+                        style = codeStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    )
                 }
                 if (readOnly) {
                     // Plain text: no cursor, no keyboard, ever.
@@ -2018,6 +2345,53 @@ private fun CodeEditorCard(
                 } else BasicTextField(
                     value = code,
                     onValueChange = onCodeChange,
+                    visualTransformation = if (searchQuery.isBlank()) {
+                        androidx.compose.ui.text.input
+                            .VisualTransformation.None
+                    } else {
+                        val matchBackground = MaterialTheme.colorScheme.primaryContainer
+                        val matchForeground = MaterialTheme.colorScheme.onPrimaryContainer
+                        val selectedBackground = MaterialTheme.colorScheme.primary
+                        val selectedForeground = MaterialTheme.colorScheme.onPrimary
+                        androidx.compose.ui.text.input.VisualTransformation { text ->
+                            val builder = androidx.compose.ui.text
+                                .AnnotatedString.Builder(text.text)
+                            var index = text.text.indexOf(
+                                searchQuery, ignoreCase = true
+                            )
+                            var occurrence = 0
+                            while (index >= 0) {
+                                val isSelected = occurrence == selectedMatch
+                                builder.addStyle(
+                                    androidx.compose.ui.text.SpanStyle(
+                                        background = if (isSelected) {
+                                            selectedBackground
+                                        } else {
+                                            matchBackground
+                                        },
+                                        color = if (isSelected) {
+                                            selectedForeground
+                                        } else {
+                                            matchForeground
+                                        },
+                                    ),
+                                    index, index + searchQuery.length,
+                                )
+                                occurrence++
+                                index = text.text.indexOf(
+                                    searchQuery,
+                                    index + searchQuery.length,
+                                    ignoreCase = true,
+                                )
+                            }
+                            androidx.compose.ui.text.input
+                                .TransformedText(
+                                    builder.toAnnotatedString(),
+                                    androidx.compose.ui.text.input
+                                        .OffsetMapping.Identity,
+                                )
+                        }
+                    },
                     textStyle = codeStyle.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
@@ -2092,6 +2466,7 @@ private fun AddScriptScreen(
     val context = LocalContext.current
     var name by remember { mutableStateOf("") }
     var code by remember { mutableStateOf(TEMPLATES[0].second) }
+    var showFullscreenEditor by remember { mutableStateOf(false) }
     val envKeys = remember { mutableStateListOf<String>() }
     val envValues = remember { mutableStateListOf<String>() }
     var error by remember { mutableStateOf<String?>(null) }
@@ -2099,6 +2474,7 @@ private fun AddScriptScreen(
     var importRequirements by remember { mutableStateOf<List<String>>(emptyList()) }
     var githubRepo by remember { mutableStateOf("") }
     var importNote by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
     var entryName by remember { mutableStateOf("main.py") }
     BackHandler { onBack() }
 
@@ -2352,10 +2728,12 @@ private fun AddScriptScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Button(
-                    enabled = githubRepo.isNotBlank(),
+                    enabled = githubRepo.isNotBlank() && !importing,
                     onClick = {
+                        importing = true
                         importNote = "Downloading repository..."
                         ProjectImporter.fromGitHub(githubRepo) { project, failure ->
+                            importing = false
                             if (project != null) {
                                 applyImport(project)
                             } else {
@@ -2365,7 +2743,15 @@ private fun AddScriptScreen(
                     },
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.height(56.dp),
-                ) { Text("Import") }
+                ) {
+                    if (importing) {
+                        PockyLoader(Modifier.size(22.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Importing")
+                    } else {
+                        Text("Import")
+                    }
+                }
             }
             if (importNote != null) {
                 Text(
@@ -2374,7 +2760,35 @@ private fun AddScriptScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            CodeEditorCard(entryName, code, onCodeChange = { code = it })
+            if (showFullscreenEditor) {
+                FullscreenCodeEditor(
+                    entryName, code,
+                    onCodeChange = { code = it },
+                    onClose = { showFullscreenEditor = false },
+                )
+            }
+            if (code.length > 20000) {
+                Box(Modifier.height(340.dp)) {
+                    CodeViewer(entryName, code, modifier = Modifier.fillMaxSize())
+                    IconButton(
+                        onClick = { showFullscreenEditor = true },
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Fullscreen,
+                            contentDescription = "Full screen editor",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            } else {
+                CodeEditorCard(
+                    entryName, code,
+                    onCodeChange = { code = it },
+                    maxHeight = 340.dp,
+                    onFullscreen = { showFullscreenEditor = true },
+                )
+            }
 
             Text(
                 "Environment variables",
@@ -2483,7 +2897,7 @@ private fun AddScriptScreen(
 
 // ------------------------------------------------------------ script detail
 
-private enum class DetailTab { OVERVIEW, LOGS, PACKAGES, CODE, STATS }
+private enum class DetailTab { OVERVIEW, LOGS, PACKAGES, CODE, FILES, STATS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -2501,6 +2915,9 @@ private fun ScriptDetailScreen(
         mutableStateOf(script?.let { store.readCode(it) } ?: "")
     }
     var tab by remember { mutableStateOf(DetailTab.OVERVIEW) }
+    BackHandler(enabled = tab != DetailTab.OVERVIEW) {
+        tab = DetailTab.OVERVIEW
+    }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     // Where the user tried to go with unsaved code changes: another
     // tab, or back out of the script page (null tab means back).
@@ -2508,6 +2925,7 @@ private fun ScriptDetailScreen(
     var needsRestart by remember { mutableStateOf(false) }
     var highlightLine by remember { mutableStateOf<Int?>(null) }
     var showHistory by remember { mutableStateOf(false) }
+    var showCodeEditor by remember { mutableStateOf(false) }
     var showUnsavedDialog by remember { mutableStateOf(false) }
     val current = script
     val codeDirty = code != savedCode
@@ -2533,6 +2951,8 @@ private fun ScriptDetailScreen(
         if (tab == DetailTab.CODE && codeDirty) {
             pendingLeave = target
             showUnsavedDialog = true
+        } else if (target == null && tab != DetailTab.OVERVIEW) {
+            tab = DetailTab.OVERVIEW
         } else if (target == null) {
             onBack()
         } else {
@@ -3059,11 +3479,10 @@ private fun ScriptDetailScreen(
                     },
                 )
                 DetailTab.PACKAGES -> PackagesTab(script = current)
+                DetailTab.FILES -> FilesTab(script = current)
                 DetailTab.STATS -> StatsTab(script = current)
                 DetailTab.CODE -> Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
@@ -3094,12 +3513,29 @@ private fun ScriptDetailScreen(
                             Text("History")
                         }
                     }
-                    CodeEditorCard(
-                        current.entryFile, code,
-                        onCodeChange = { code = it },
-                        highlightLine = highlightLine,
-                    )
-                    Spacer(Modifier.height(96.dp))
+                    Box(Modifier.weight(1f)) {
+                        CodeViewer(
+                            current.entryFile, code,
+                            highlightLine = highlightLine,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        FloatingActionButton(
+                            onClick = { showCodeEditor = true },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 4.dp, bottom = 24.dp),
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Edit code")
+                        }
+                    }
+                    if (showCodeEditor) {
+                        FullscreenCodeEditor(
+                            current.entryFile, code,
+                            onCodeChange = { code = it },
+                            onClose = { showCodeEditor = false },
+                            onDone = { saveCode() },
+                        )
+                    }
                 }
             }
         }
@@ -3162,6 +3598,7 @@ private fun DetailTabBar(tab: DetailTab, onTab: (DetailTab) -> Unit) {
         DetailTab.LOGS to Icons.Filled.Terminal,
         DetailTab.PACKAGES to Icons.Filled.Inventory2,
         DetailTab.CODE to Icons.Filled.Code,
+        DetailTab.FILES to Icons.Filled.Folder,
         DetailTab.STATS to Icons.Filled.BarChart,
     )
     Box(
@@ -3194,7 +3631,7 @@ private fun DetailTabBar(tab: DetailTab, onTab: (DetailTab) -> Unit) {
                         )
                         .clickable { onTab(entry) }
                         .padding(
-                            horizontal = if (selected) 20.dp else 14.dp,
+                            horizontal = if (selected) 16.dp else 11.dp,
                             vertical = 12.dp,
                         ),
                     contentAlignment = Alignment.Center,
@@ -3757,6 +4194,298 @@ private fun LogsTab(
         Spacer(Modifier.height(8.dp))
     }
 }
+
+
+// ------------------------------------------------------------------ files
+
+/**
+ * Project files, presented like the project root: the script's src
+ * folder is the root, with the data folder beside the project files.
+ * Packages, logs and cache stay internal and are not shown.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilesTab(script: ScriptItem) {
+    val context = LocalContext.current
+    val store = remember { ScriptStore(context) }
+    val scriptDir = store.scriptDir(script)
+    val srcDir = File(scriptDir, "src")
+    val dataDir = File(scriptDir, "data")
+    var refresh by remember { mutableIntStateOf(0) }
+    var path by remember { mutableStateOf<List<File>>(emptyList()) }
+    var editing by remember { mutableStateOf<File?>(null) }
+    var previewImage by remember { mutableStateOf<File?>(null) }
+    var deleteTarget by remember { mutableStateOf<File?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var exportTarget by remember { mutableStateOf<File?>(null) }
+
+    BackHandler(enabled = path.isNotEmpty()) { path = path.dropLast(1) }
+    val currentDir = path.lastOrNull() ?: srcDir
+    val entries = remember(refresh, path) {
+        val list = currentDir.listFiles()?.toList() ?: emptyList()
+        val withData = if (path.isEmpty() && dataDir.exists()) {
+            list + dataDir
+        } else {
+            list
+        }
+        withData.sortedWith(
+            compareByDescending<File> { it.isDirectory }
+                .thenBy { it.name.lowercase() }
+        )
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val target = exportTarget
+        if (uri != null && target != null) {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    target.inputStream().use { it.copyTo(out) }
+                }
+            }.isSuccess
+            note = if (ok) "Saved ${target.name}." else "Could not save the file."
+        }
+        exportTarget = null
+    }
+    val addLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: "added-file"
+            val ok = runCatching {
+                val dest = File(currentDir, name)
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { input.copyTo(it) }
+                }
+            }.isSuccess
+            note = if (ok) "Added $name." else "Could not add the file."
+            refresh++
+        }
+    }
+
+    fun share(file: File) {
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context, "app.pockyvps.fileprovider", file
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "*/*"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, file.name))
+        }.onFailure { note = "Could not share the file." }
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (path.isNotEmpty()) {
+                IconButton(onClick = { path = path.dropLast(1) }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Up")
+                }
+            }
+            Text(
+                if (path.isEmpty()) script.name
+                else path.joinToString(" / ") { it.name },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            Button(onClick = { addLauncher.launch(arrayOf("*/*")) }) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add file")
+            }
+        }
+        if (note != null) {
+            Text(note!!, color = MaterialTheme.colorScheme.primary)
+        }
+        if (entries.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "No files here yet.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(entries) { file ->
+                    var menu by remember { mutableStateOf(false) }
+                    Card(
+                        onClick = {
+                            when {
+                                file.isDirectory -> path = path + file
+                                isTextFile(file) -> editing = file
+                                isImageFile(file) -> previewImage = file
+                                else -> note = "${file.name}: use the menu to save or share it."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                when {
+                                    file.isDirectory -> Icons.Filled.Folder
+                                    isImageFile(file) -> Icons.Filled.Image
+                                    isAudioFile(file) -> Icons.Filled.MusicNote
+                                    isTextFile(file) -> Icons.Filled.Description
+                                    else -> Icons.Filled.InsertDriveFile
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Text(
+                                    if (file.isDirectory) "Folder"
+                                    else formatBytes(file.length()),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { menu = true }) {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = "File actions")
+                                }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    if (!file.isDirectory) {
+                                        DropdownMenuItem(
+                                            text = { Text("Save to device") },
+                                            onClick = {
+                                                menu = false
+                                                exportTarget = file
+                                                exportLauncher.launch(file.name)
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Share") },
+                                            onClick = { menu = false; share(file) },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Delete") },
+                                        onClick = { menu = false; deleteTarget = file },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(96.dp)) }
+            }
+        }
+    }
+
+    editing?.let { file ->
+        var text by remember(file) {
+            mutableStateOf(runCatching { file.readText() }.getOrDefault(""))
+        }
+        FullscreenCodeEditor(
+            file.name, text,
+            onCodeChange = { text = it },
+            onClose = { editing = null },
+            onDone = {
+                runCatching { file.writeText(text) }
+                note = "Saved ${file.name}."
+                refresh++
+            },
+        )
+    }
+
+    previewImage?.let { file ->
+        AlertDialog(
+            onDismissRequest = { previewImage = null },
+            title = { Text(file.name) },
+            text = {
+                val bitmap = remember(file) {
+                    runCatching {
+                        android.graphics.BitmapFactory.decodeFile(file.path)
+                            ?.asImageBitmap()
+                    }.getOrNull()
+                }
+                if (bitmap != null) {
+                    Image(bitmap, contentDescription = file.name, modifier = Modifier.fillMaxWidth())
+                } else {
+                    Text("Could not open this image.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { previewImage = null }) { Text("Close") }
+            },
+        )
+    }
+
+    deleteTarget?.let { file ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete ${file.name}?") },
+            text = {
+                Text(
+                    if (file.isDirectory) {
+                        "This folder and everything inside it will be deleted."
+                    } else {
+                        "This file will be deleted from the script folder."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    runCatching { file.deleteRecursively() }
+                    note = "Deleted ${file.name}."
+                    deleteTarget = null
+                    refresh++
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+private fun isTextFile(file: File): Boolean =
+    file.extension.lowercase() in setOf(
+        "py", "txt", "md", "json", "toml", "yaml", "yml", "ini",
+        "cfg", "env", "csv", "html", "css", "js", "xml", "log",
+        "sh", "gitignore", "",
+    ) && file.length() < 2_000_000
+
+private fun isImageFile(file: File): Boolean =
+    file.extension.lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
+
+private fun isAudioFile(file: File): Boolean =
+    file.extension.lowercase() in setOf("mp3", "wav", "ogg", "m4a", "flac")
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format("%.1f MB", bytes / 1024.0 / 1024.0)
+}
+
+private fun queryDisplayName(
+    context: android.content.Context,
+    uri: android.net.Uri,
+): String? = runCatching {
+    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+        val index = cursor.getColumnIndex(
+            android.provider.OpenableColumns.DISPLAY_NAME
+        )
+        if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+    }
+}.getOrNull()
 
 // ----------------------------------------------------------------- packages
 

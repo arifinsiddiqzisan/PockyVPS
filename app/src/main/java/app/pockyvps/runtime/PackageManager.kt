@@ -565,9 +565,13 @@ object ProjectImporter {
                 val bytes = downloadZip(
                     "https://api.github.com/repos/${parts[0]}/${parts[1]}/zipball/HEAD"
                 )
-                onDone(fromZip(bytes, parts[1]), null)
+                val project = fromZip(bytes, parts[1])
+                android.os.Handler(android.os.Looper.getMainLooper())
+                    .post { onDone(project, null) }
             } catch (error: Exception) {
-                onDone(null, error.message ?: "GitHub import failed")
+                val message = error.message ?: "GitHub import failed"
+                android.os.Handler(android.os.Looper.getMainLooper())
+                    .post { onDone(null, message) }
             }
         }
     }
